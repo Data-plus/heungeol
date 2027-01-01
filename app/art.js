@@ -1,9 +1,10 @@
 // 앨범 커버를 받아 대표색을 뽑는다
 const { nativeImage } = require('electron');
 const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const x = Math.max(r, g, b), n = Math.min(r, g, b), l = (x + n) / 2, d = x - n; if (!d) return [0, 0, l]; const s = d / (1 - Math.abs(2 * l - 1)); const h = x === r ? ((g - b) / d + 6) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s, l]; };
+const hex = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
 function palette(h, s) {
   const c = (S, L, A) => `hsl(${Math.round(h)} ${Math.round(S * 100)}% ${Math.round(L * 100)}%${A ? ' / ' + A : ''})`; const q = Math.max(0.55, Math.min(0.95, s)), y = h > 45 && h < 190; // 노랑~청록은 눈에 더 밝게 보인다
-  return { a: c(q, y ? 0.5 : 0.62), al: c(Math.min(1, q + 0.05), y ? 0.7 : 0.8), ad: c(q * 0.8, y ? 0.2 : 0.28), ad2: c(q, y ? 0.33 : 0.46), dk: c(q * 0.55, 0.16, 0.92), bg1: c(q * 0.6, 0.24), bg2: c(q * 0.55, 0.11) };
+  return { a: c(q, y ? 0.5 : 0.62), al: c(Math.min(1, q + 0.05), y ? 0.7 : 0.8), ad: c(q * 0.8, y ? 0.2 : 0.28), ad2: c(q, y ? 0.33 : 0.46), dk: c(q * 0.55, 0.16, 0.92), bg1: c(q * 0.6, 0.24), bg2: c(q * 0.55, 0.11), ink: hex(h, q * (y ? 0.17 : 0.34), 0.074) }; /* ink: 설정 창 바탕. 창 틀 버튼 색으로도 쓰여서 #rrggbb로 준다 */
 }
 function fromHex(hex) { const n = parseInt(hex.slice(1), 16); const [h, s] = hsl(n >> 16, (n >> 8) & 255, n & 255); return palette(h, s); }
 function mainColor(img) {

@@ -23,7 +23,7 @@ let cfg = structuredClone(DEF);
 try { const j = JSON.parse(fs.readFileSync(SFILE, 'utf8')); if (!(j.ver >= 2)) { delete j.lead; delete j.autoSync; } j.ver = 2; cfg = { ...cfg, ...j, keys: { ...cfg.keys, ...j.keys } }; } catch {}
 let sT; const saveCfg = () => { clearTimeout(sT); sT = setTimeout(() => { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(SFILE, JSON.stringify(cfg, null, 2)); }, 400); };
 
-let overlay, win, tray, engine, link, reader, hidden = false, linked = false, extVer = null, names, asr, upd = null, want = null, artNow = { url: null, data: null, colors: fromHex(DEF.color) }, portFail = false, badKeys = [], view = {};
+let overlay, win, tray, engine, link, reader, hidden = false, linked = false, extVer = null, names, asr, upd = null, want = null, artNow = { url: null, data: null, colors: fromHex(cfg.color) }, portFail = false, badKeys = [], view = {}, ready = false, opened = false;
 const store = new Store(path.join(DIR, 'learned.json'));
 const logs = []; const log = (m) => { logs.push(`${new Date().toLocaleTimeString()} ${m}`); if (logs.length > 200) logs.shift(); if (process.env.HEUNGEOL_LOG) console.log(m); };
 
@@ -51,16 +51,23 @@ function makeOverlay() {
   overlay.webContents.on('did-finish-load', () => { overlay.webContents.send('style', cfg); overlay.webContents.send('art', artNow); overlay.webContents.send('view', view); place(); if (!hidden) overlay.showInactive(); });
   setInterval(() => { if (!hidden && !moving && view.lines) overlay.setAlwaysOnTop(true, 'screen-saver'); }, 3000); // 게임이 맨 앞을 가져가도 다시 위로
 }
-function openSettings() {
-  if (win) { win.show(); win.focus(); return; }
-  win = new BrowserWindow({ width: 1180, height: 820, minWidth: 900, minHeight: 600, title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#1d1628', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
-  win.loadFile(path.join(__dirname, 'settings.html')); win.on('closed', () => (win = null)); win.webContents.on('did-finish-load', () => win.webContents.send('art', artNow));
+const BAR = 44; /* 창 위쪽 띠 높이. settings.css의 --bar와 같아야 한다 */
+function openSettings(intro) {
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
+  const ink = artNow.colors.ink; /* 창은 바탕색으로 바로 뜨고, 그 위에 화면이 그려진다 */
+  win = new BrowserWindow({ width: 1180, height: 820, minWidth: 900, minHeight: 600, title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !opened })) }); opened = true;
+  const w = win, show = () => { if (!w.isDestroyed() && !w.isVisible()) w.show(); }; w.once('ready-to-show', show); setTimeout(show, 700); /* 첫 화면이 그려진 다음에 보여서 빈 창이 번쩍이지 않는다 */
+  win.on('closed', () => { if (win === w) win = null; }); w.webContents.on('did-finish-load', () => { if (!w.isDestroyed()) w.webContents.send('art', artNow); });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+function frame() { /* 창 틀 버튼 바탕을 화면 바탕색에 맞춘다 */
+  if (!win || win.isDestroyed()) return; const ink = artNow.colors.ink; try { win.setBackgroundColor(ink); win.setTitleBarOverlay({ color: ink, symbolColor: '#ffffff', height: BAR }); } catch {}
 }
 const both = (ch, d) => { for (const w of [overlay, win]) if (w && !w.isDestroyed()) w.webContents.send(ch, d); };
 let artWant; async function showArt(url) { // 커버와 강조색을 두 창에 보낸다
   artWant = url; let a = null; try { a = url && (await loadArt(url)); } catch (e) { log('커버: ' + e.message); } if (artWant !== url) return;
-  artNow = { url: a?.url || null, data: a?.data || null, colors: cfg.autoColor && a ? a.colors : fromHex(cfg.color) }; both('art', artNow);
+  artNow = { url: a?.url || null, data: a?.data || null, colors: cfg.autoColor && a ? a.colors : fromHex(cfg.color) }; both('art', artNow); frame();
 }
 function setHidden(h) { hidden = h; h ? overlay.hide() : overlay.showInactive(); }
 
@@ -106,16 +113,17 @@ const calls = {
   search: async (q) => (await engine.lyrics.search(q)).slice(0, 20).map((r) => ({ id: r.id, title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration })),
   chooseId: async (id) => { const r = await engine.lyrics.byId(id); if (r) engine.choose({ id: r.id, title: r.trackName, artist: r.artistName, duration: r.duration, lrc: r.syncedLyrics }); },
   word: (k, v) => { k = String(k || '').trim(); if (!k) return; if (v) store.data.words[k] = String(v).trim(); else delete store.data.words[k]; store.save(); reader.setWords(store.data.words); engine.reloadLines(); },
-  extFolder: () => { clipboard.writeText(EXT); shell.showItemInFolder(path.join(EXT, 'manifest.json')); }, dataFolder: () => shell.openPath(DIR),
+  extFolder: () => { clipboard.writeText(EXT); shell.showItemInFolder(path.join(EXT, 'manifest.json')); }, dataFolder: () => shell.openPath(DIR), forgetVideo: () => engine.forgetVideo(),
 };
-ipcMain.handle('call', async (e, name, ...a) => { if (!Object.hasOwn(calls, name)) return null; return calls[name](...a); });
+ipcMain.handle('call', async (e, name, ...a) => { if (!ready || !Object.hasOwn(calls, name)) return null; /* 사전을 읽는 동안에는 null. 설정 창이 곧 다시 묻는다 */ return calls[name](...a); });
 
 ipcMain.on('drag-ext', (e) => e.sender.startDrag({ file: EXT, icon: nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 64 }) }));
 function pushStatus() { const r = engine.seg?.raw, v = view; const t = want || (r && String(r.lyricId).startsWith('shz-') ? r : null); link.status({ ask: v.ask && { title: v.ask.title, artist: [v.ask.sub, v.ask.artist].filter(Boolean).join(' / ') }, song: r && { title: r.nm?.main || r.title, artist: [r.nm?.sub, r.nm?.artist || r.artist].filter(Boolean).join(' / ') }, want: t && { title: t.nm?.main || t.title, sub: t.st || t.title } }); }
 
-app.on('second-instance', openSettings);
+app.on('second-instance', () => openSettings());
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
+  if (!process.argv.includes('--hidden')) { openSettings(true); await new Promise((r) => { win.once('ready-to-show', r); setTimeout(r, 700); }); } /* 창을 먼저 띄우고, 첫 화면이 그려진 뒤에 사전을 읽는다 */
   reader = new Reader(); reader.longStyle = cfg.longStyle; reader.setWords(store.data.words);
   await reader.init();
   link = new Link(); names = new Names({ reader, store }); asr = new Asr(path.join(DIR, 'models')); asr.on('log', log); fs.mkdirSync(path.join(DIR, 'models'), { recursive: true });
@@ -124,16 +132,16 @@ app.whenReady().then(async () => {
   link.on('link', (on) => { linked = on; if (!on) { extVer = null; engine.stop(); } });
   link.on('hello', (m) => { extVer = m.v; if (m.v !== EXT_VER) { if (!link.told) { link.told = true; link.send({ type: 'reload' }); } } else if (!cfg.seen) change({ seen: true }); });
   link.on('page', (m) => { const t = want || engine.seg?.raw; const n = t ? engine.setText(m.text, t) : 0; if (n) want = null; link.send({ type: 'imported', n, title: t?.nm?.main || t?.title }); pushStatus(); }); link.on('fail', (e) => { portFail = true; log(e); });
-  link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', openSettings);
+  link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', () => openSettings());
   engine.on('ask', (c) => log(`물어봄: ${c.title} / ${c.artist}`));
   engine.on('view', (v) => { view = v; overlay?.webContents.send('view', v); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   makeOverlay(); bindKeys(); setInterval(() => engine.tick(), 50);
   screen.on('display-metrics-changed', place); screen.on('display-removed', place); screen.on('display-added', place);
-  tray = new Tray(path.join(__dirname, 'tray.png')); tray.setToolTip('흥얼'); tray.on('click', openSettings);
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: '설정 열기', click: openSettings }, { label: '가사 숨기기/보이기', click: act.toggle }, { type: 'separator' }, { label: '종료', click: () => app.quit() }]));
+  tray = new Tray(path.join(__dirname, 'tray.png')); tray.setToolTip('흥얼'); tray.on('click', () => openSettings());
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: '설정 열기', click: () => openSettings() }, { label: '가사 숨기기/보이기', click: act.toggle }, { type: 'separator' }, { label: '종료', click: () => app.quit() }]));
   if (cfg.precise === true && !asr.downloaded) asr.start();
   if (app.isPackaged) { upd = new Updater({ dirs: { app: __dirname, extension: EXT }, pkg: path.join(app.getAppPath(), 'package.json'), tmp: path.join(DIR, 'update') }); setTimeout(() => upd.check(), 8000); setInterval(() => upd.check(), 12 * 3600e3); }
-  showArt(null); if (!process.argv.includes('--hidden')) openSettings();
+  showArt(null); ready = true;
   if (process.env.HEUNGEOL_TEST && !app.isPackaged) require(process.env.HEUNGEOL_TEST)({ engine, overlay, win, cfg, change, logs, store });
 });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); store.flush(); link?.close(); asr?.stop(); });
