@@ -1,0 +1,41 @@
+/* 가사 모양. 오버레이와 설정 창 미리보기가 같이 쓴다. --s 크기, --a 강조색, --al 밝은 강조색, --ad 어두운 강조색 */
+.ly{--s:40px;position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;max-width:100%;color:#fff;font-family:Pretendard,"Yu Gothic UI","Noto Sans CJK JP",sans-serif;font-size:var(--s);line-height:1.28}
+.ly .row{max-width:100%;min-height:1.28em;white-space:nowrap}
+.ly .prev,.ly .next{font-size:calc(var(--s)*.66);opacity:.82}.ly .prev{opacity:.5}.ly .prev.on{opacity:.82}
+.ly .cur{font-size:var(--s);margin:.1em 0 .12em}
+.ly .ln{position:relative;display:inline-block;padding:0 .18em}
+.ly .ln .f{position:absolute;inset:0;padding:inherit;clip-path:inset(-90% 100% -90% 0)}
+.ly .wrap .ln{white-space:normal;text-wrap:balance;word-break:keep-all}.ly .wrap .f{display:none}
+.ly small{display:block;font-size:.44em;font-weight:600;line-height:1.4;color:#fff;letter-spacing:.02em;-webkit-text-stroke:.16em rgba(12,10,24,.82);paint-order:stroke fill}
+.ly.step .row{animation:rise .24s cubic-bezier(.2,.8,.25,1)}@keyframes rise{from{transform:translateY(.55em)}}
+.ly .dots{display:inline-flex;gap:.35em;align-items:center;height:1.28em}.ly .dots i{width:.28em;height:.28em;border-radius:50%;background:var(--al);box-shadow:0 0 0 .07em rgba(12,10,24,.8)}
+
+/* 화면 왼쪽·오른쪽에 붙였을 때 */
+.al-l .ly:not(.t-card){align-items:flex-start;text-align:left}.al-r .ly:not(.t-card){align-items:flex-end;text-align:right}
+
+/* 애니 자막: 부르기 전 흰 글자에 색 테두리, 부르면 색 글자에 흰 테두리 */
+.t-anime .row{font-weight:850;-webkit-text-stroke:.17em var(--ad);paint-order:stroke fill;filter:drop-shadow(0 .05em .09em rgba(0,0,0,.45))}
+.t-anime .f{color:var(--ad2);-webkit-text-stroke-color:#fff}
+/* 노래방 */
+.t-karaoke .row{font-weight:800;-webkit-text-stroke:.16em #10163d;paint-order:stroke fill}
+.t-karaoke .f{color:var(--al);-webkit-text-stroke-color:#10163d}
+/* 네온 */
+.t-neon{font-family:Dongle,Pretendard,"Yu Gothic UI",sans-serif;--s:calc(var(--s0)*1.38);line-height:.94}
+.t-neon .row{font-weight:700;min-height:.94em;-webkit-text-stroke:.07em rgba(10,6,24,.85);paint-order:stroke fill;text-shadow:0 0 .12em var(--a),0 0 .3em var(--a),0 0 .7em var(--a)}
+.t-neon .b{opacity:.78}.t-neon .f{color:#fff;text-shadow:0 0 .1em #fff,0 0 .2em var(--a),0 0 .36em var(--a)}
+.t-neon small{font-family:Pretendard,"Yu Gothic UI",sans-serif;font-size:.3em;text-shadow:none;margin-top:.1em}
+/* 손글씨 */
+.t-pen{font-family:NanumPen,Pretendard,"Yu Gothic UI",cursive;--s:calc(var(--s0)*1.28);line-height:1.02}
+.t-pen .row{min-height:1.02em;-webkit-text-stroke:.12em rgba(30,24,34,.88);paint-order:stroke fill}.t-pen .f{color:var(--al)}
+.t-pen small{font-family:Pretendard,"Yu Gothic UI",sans-serif;font-size:.34em}
+/* 명조 */
+.t-story{font-family:GowunBatang,Pretendard,"Yu Mincho",serif}
+.t-story .row{font-weight:700;-webkit-text-stroke:.1em rgba(14,12,20,.8);paint-order:stroke fill;text-shadow:0 .04em .25em rgba(0,0,0,.7)}.t-story .f{color:var(--al)}
+/* 앨범 카드 */
+.t-card{flex-direction:row;align-items:center;text-align:left;gap:calc(var(--s)*.6);background:linear-gradient(100deg,var(--dk),rgba(16,13,24,.86));border-radius:calc(var(--s)*.5);padding:calc(var(--s)*.42) calc(var(--s)*.95) calc(var(--s)*.42) calc(var(--s)*.42)}
+.t-card .cv{flex:none;width:calc(var(--s)*3);height:calc(var(--s)*3);border-radius:calc(var(--s)*.26);object-fit:cover;background:linear-gradient(150deg,var(--al),var(--a) 45%,var(--ad))}
+.t-card .cv:not([src]){content:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}.t-card .rows{min-width:0}.t-card .row{font-weight:750}.t-card .ln{padding:0}.t-card .prev,.t-card .next{opacity:.55;font-weight:550;font-size:calc(var(--s)*.56)}
+.t-card .b{color:rgba(255,255,255,.62)}.t-card .prev .b,.t-card .next .b{color:#fff}.t-card .f{color:#fff}.t-card small{-webkit-text-stroke:0;opacity:.7;font-weight:500}
+.rows{display:contents}.t-card .rows{display:block}
+.back:not(.t-card){background:rgba(12,10,24,var(--bg,0));border-radius:calc(var(--s0)*.4);padding:calc(var(--s0)*.3) calc(var(--s0)*.8)}
+@media(prefers-reduced-motion:reduce){.ly.step .row{animation:none}}

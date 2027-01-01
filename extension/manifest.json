@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "흥얼 - 유튜브 가사 오버레이",
+  "version": "1.1.0",
+  "description": "지금 유튜브에서 나오는 노래를 PC 앱 '흥얼'에 알려줘서 게임 화면 위에 가사와 독음을 띄웁니다.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAumHJn6mI6uDg5CUegonkengnftHC2JpsjtYdAepRjmax400uCygYMBM7tILL1UNx6zqGXVaN7vI2eAC7iHkfHoQ3wR+C2laexEorXvQpNfzZmjnw2SW96SHOD70dsf/r4FrDDn62CEnmvInJ7KYpZZgq5C1lSt+/p1HVSAFzUmsHt/bqo/5ZDLHLSo0Dh7AsPcmpBpwDD/zVN/mpl0//Fp0QmSUXjVlKxUYSjpbQnDUwWOfTSuUAoQcjyF7HIc/I7gqWN9nazuDHFX1em0PPdnNnoZVCofScnzBN0XEGCNsI3ekogrqq0Bs+zKc+LNrorx/bLxafIk4xY5R2WKmYjwIDAQAB",
+  "minimum_chrome_version": "116",
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "흥얼"
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus"
+  ]
+}

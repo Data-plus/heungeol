@@ -1,0 +1,23 @@
+// 앨범 커버를 받아 대표색을 뽑는다
+const { nativeImage } = require('electron');
+const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const x = Math.max(r, g, b), n = Math.min(r, g, b), l = (x + n) / 2, d = x - n; if (!d) return [0, 0, l]; const s = d / (1 - Math.abs(2 * l - 1)); const h = x === r ? ((g - b) / d + 6) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s, l]; };
+function palette(h, s) {
+  const c = (S, L, A) => `hsl(${Math.round(h)} ${Math.round(S * 100)}% ${Math.round(L * 100)}%${A ? ' / ' + A : ''})`; const q = Math.max(0.55, Math.min(0.95, s)), y = h > 45 && h < 190; // 노랑~청록은 눈에 더 밝게 보인다
+  return { a: c(q, y ? 0.5 : 0.62), al: c(Math.min(1, q + 0.05), y ? 0.7 : 0.8), ad: c(q * 0.8, y ? 0.2 : 0.28), ad2: c(q, y ? 0.33 : 0.46), dk: c(q * 0.55, 0.16, 0.92), bg1: c(q * 0.6, 0.24), bg2: c(q * 0.55, 0.11) };
+}
+function fromHex(hex) { const n = parseInt(hex.slice(1), 16); const [h, s] = hsl(n >> 16, (n >> 8) & 255, n & 255); return palette(h, s); }
+function mainColor(img) {
+  const b = img.resize({ width: 28, height: 28 }).toBitmap(), bin = Array.from({ length: 24 }, () => [0, 0, 0, 0]);
+  for (let i = 0; i < b.length; i += 4) { const [h, s, l] = hsl(b[i + 2], b[i + 1], b[i]); const w = s * s * (l > 0.12 && l < 0.92 ? 1 : 0.05); const k = bin[Math.floor(h / 15) % 24]; k[0] += w; k[1] += Math.cos((h * Math.PI) / 180) * w; k[2] += Math.sin((h * Math.PI) / 180) * w; k[3] += s * w; }
+  const m = bin.sort((x, y) => y[0] - x[0])[0]; if (m[0] < 6) return palette(255, 0.55);
+  return palette(((Math.atan2(m[2], m[1]) * 180) / Math.PI + 360) % 360, m[3] / m[0]);
+}
+const cache = new Map();
+async function loadArt(url) {
+  if (cache.has(url)) return cache.get(url);
+  const host = new URL(url).hostname; if (!/(^|\.)(mzstatic\.com|shazam\.com)$/.test(host)) return null;
+  const r = await fetch(url.replace(/\/\d+x\d+(bb|cc)/, '/500x500$1'), { signal: AbortSignal.timeout(10000) }); if (!r.ok) return null;
+  const img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); if (img.isEmpty()) return null;
+  const o = { url, data: 'data:image/jpeg;base64,' + img.resize({ width: 500, height: 500 }).toJPEG(86).toString('base64'), colors: mainColor(img) }; cache.set(url, o); if (cache.size > 40) cache.delete(cache.keys().next().value); return o;
+}
+module.exports = { loadArt, fromHex, palette };
