@@ -1,11 +1,14 @@
 // 시각이 없는 가사를 노래 소리에 맞춘다.
 // 음성 인식이 받아쓴 [시각, 글자]와 가사를 둘 다 발음(모음·자음 단위)으로 바꿔 순서를 지키며 짝지은 뒤 줄마다 시작 시각을 얻는다.
 const A = { ア: 'a', イ: 'i', ウ: 'u', エ: 'e', オ: 'o', カ: 'ka', キ: 'ki', ク: 'ku', ケ: 'ke', コ: 'ko', ガ: 'ga', ギ: 'gi', グ: 'gu', ゲ: 'ge', ゴ: 'go', サ: 'sa', シ: 'si', ス: 'su', セ: 'se', ソ: 'so', ザ: 'za', ジ: 'zi', ズ: 'zu', ゼ: 'ze', ゾ: 'zo', タ: 'ta', チ: 'ti', ツ: 'tu', テ: 'te', ト: 'to', ダ: 'da', ヂ: 'zi', ヅ: 'zu', デ: 'de', ド: 'do', ナ: 'na', ニ: 'ni', ヌ: 'nu', ネ: 'ne', ノ: 'no', ハ: 'ha', ヒ: 'hi', フ: 'hu', ヘ: 'he', ホ: 'ho', バ: 'ba', ビ: 'bi', ブ: 'bu', ベ: 'be', ボ: 'bo', パ: 'pa', ピ: 'pi', プ: 'pu', ペ: 'pe', ポ: 'po', マ: 'ma', ミ: 'mi', ム: 'mu', メ: 'me', モ: 'mo', ヤ: 'ya', ユ: 'yu', ヨ: 'yo', ラ: 'ra', リ: 'ri', ル: 'ru', レ: 're', ロ: 'ro', ワ: 'wa', ヲ: 'o', ン: 'n', ヴ: 'bu', ァ: 'a', ィ: 'i', ゥ: 'u', ェ: 'e', ォ: 'o', ャ: 'ya', ュ: 'yu', ョ: 'yo', ッ: '', ー: '' };
+// 한글은 첫소리+가운뎃소리로. 받침과 된소리, ㅐ·ㅔ 같은 차이는 노래에서 잘 안 들려서 같게 본다
+const CHO = 'ㄱㄱㄴㄷㄷㄹㅁㅂㅂㅅㅅㅇㅈㅈㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅔㅑㅖㅓㅔㅕㅖㅗㅘㅚㅚㅛㅜㅝㅚㅟㅠㅡㅣㅣ';
 function morae(kana) {
   const out = [];
   for (const c of kana.toLowerCase()) {
+    if (c >= '가' && c <= '힣') { const x = c.charCodeAt(0) - 0xac00; out.push(CHO[Math.floor(x / 588)] + JUNG[Math.floor((x % 588) / 28)]); continue; }
     if (c in A) { if (!A[c]) continue; if ('ァィゥェォャュョ'.includes(c) && out.length) { const p = out[out.length - 1]; out[out.length - 1] = p.slice(0, -1) + A[c].slice(-1); } else out.push(A[c]); }
-    else if (/[a-z가-힣]/.test(c)) { if (/[aeiou가-힣]/.test(c) || !out.length) out.push(c); else if (/[aeiou]$/.test(out[out.length - 1]) || out[out.length - 1].length > 1) out.push(c); }
+    else if (/[a-z]/.test(c)) { if (/[aeiou]/.test(c) || !out.length) out.push(c); else if (/[aeiou]$/.test(out[out.length - 1]) || out[out.length - 1].length > 1) out.push(c); }
   }
   return out;
 }
@@ -64,7 +67,32 @@ function spoken(c, reader) {
     if (!g.length) return; const at = []; for (const y of g) { for (let i = 0; i < y.text.length; i++) at.push([y.t0 + ((y.t1 - y.t0) * i) / y.text.length, y.t0 + ((y.t1 - y.t0) * (i + 1)) / y.text.length]); }
     let p = 0; for (const w of reader.parts(g.map((y) => y.text).join(''))) { const a = at[p], b = at[p + w.s.length - 1]; p += w.s.length; if (a && b && w.k) out.push({ t0: a[0], t1: Math.max(b[1], a[0] + 0.05), kana: w.k, text: w.s }); } g = [];
   };
-  for (const y of c) { if (g.length && y.t0 - g[g.length - 1].t1 > 0.6) flush(); g.push(y); } flush(); return out;
+  for (const y of c) { if (/[가-힣]/.test(y.text)) { flush(); out.push({ t0: y.t0, t1: Math.min(Math.max(y.t1, y.t0 + 0.05), y.t0 + 1 + y.text.length * 1.2), kana: y.text, text: y.text }); continue; } // 한국어는 낱말마다 이미 시각이 있다
+    if (g.length && y.t0 - g[g.length - 1].t1 > 0.6) flush(); g.push(y); } flush(); return out;
+}
+
+/**
+ * 커버·라이브가 원곡보다 몇 초 밀렸는지 투표로 찾는다. 들린 두 글자가 가사의 같은 두 글자를 가리킬 때마다
+ * (들린 시각 - 가사 시각)에 한 표씩. 몇 낱말을 잘못 들어도 맞는 값에 표가 몰린다.
+ * 후렴처럼 똑같은 가사가 반복되면 표가 비슷하게 갈리므로 near에 가까운 쪽을 고른다.
+ */
+function vote(src, heard, near = 0) {
+  const at = new Map(); src.forEach((l, i) => { const m = morae(l.kana), r = Math.min(0.45, Math.max(0.08, (((src[i + 1]?.t ?? l.t + 6) - l.t) * 0.85) / Math.max(1, m.length))); for (let k = 0; k + 1 < m.length; k++) { const g = m[k] + m[k + 1]; if (!at.has(g)) at.set(g, []); at.get(g).push([l.t + k * r, i, 1 / (1 + k * 0.06)]); } });
+  const H = []; for (const h of heard) { const m = morae(h.kana); m.forEach((x, k) => H.push([x, h.t0 + ((h.t1 - h.t0) * (k + 0.1)) / m.length])); }
+  const v = []; for (let j = 0; j + 1 < H.length; j++) { if (H[j + 1][1] - H[j][1] > 1.6) continue; const p = at.get(H[j][0] + H[j + 1][0]); if (p) for (const [t, i, w] of p) v.push([H[j][1] - t, w / Math.sqrt(p.length), H[j][1], i]); }
+  if (!v.length) return null; v.sort((a, b) => a[0] - b[0]);
+  const W = 1.4, win = []; for (let a = 0, b = 0, w = 0; b < v.length; b++) { w += v[b][1]; while (v[b][0] - v[a][0] > W) w -= v[a++][1]; win.push([w, a, b]); }
+  const best = Math.max(...win.map((x) => x[0])), pick = win.filter((x) => x[0] >= best * 0.82).sort((x, y) => Math.abs((v[x[1]][0] + v[x[2]][0]) / 2 - near) - Math.abs((v[y[1]][0] + v[y[2]][0]) / 2 - near))[0];
+  const c = (v[pick[1]][0] + v[pick[2]][0]) / 2, peak = win.filter((x) => Math.abs((v[x[1]][0] + v[x[2]][0]) / 2 - c) < 1.5).sort((x, y) => y[0] - x[0])[0], on = v.slice(peak[1], peak[2] + 1);
+  let acc = 0, g = on[0][0]; for (const x of on) { acc += x[1]; if (acc >= peak[0] / 2) { g = x[0]; break; } }
+  return { g, q: peak[0], heard: H.length, n: new Set(on.map((x) => x[2])).size, lines: new Set(on.map((x) => x[3])), times: on.map((x) => x[2]) };
+}
+/** 줄마다 밀린 정도. 1절만 부르고 건너뛰는 식으로 구성이 바뀌면 그 뒤는 남은 소리로 다시 투표한다 */
+function shifts(src, heard) {
+  const found = []; let rest = heard; // 점수가 충분하거나, 들은 게 적어도 그중 많은 부분이 한곳을 가리키면 믿는다
+  while (found.length < 4 && rest.length >= 4) { const v = vote(src, rest, found[0]?.g ?? 0); if (!v || v.n < 8 || v.lines.size < 2 || !(v.q >= 6 || (!found.length && v.q >= 4 && v.q >= v.heard * 0.16))) break; found.push(v); rest = rest.filter((h) => !v.times.some((t) => Math.abs(t - h.t0) < 5)); }
+  if (!found.length) return null;
+  return src.map((_, i) => { let b = null; for (const v of found) for (const k of v.lines) { const d = Math.abs(k - i); if (!b || d < b[0]) b = [d, v.g]; } return b[1]; });
 }
 
 const mid = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -73,26 +101,33 @@ const EARLY = 0.4; // 사람이 찍은 싱크 가사는 실제 노래보다 평�
 /**
  * 사람이 찍은 줄 시각을 실제로 들린 시각으로 고친다.
  * lines: [{t, text, kana}] → [{t(노래가 시작되는 때), end, ok, kf}]  ok=소리로 확인한 줄, kf=글자별 진행
+ * loose: 커버·라이브처럼 전주 길이나 구성이 원곡과 다른 경우. 밀린 정도를 구간마다 따로 보고, 부르지 않은 줄은 skip으로 표시한다
  */
-function refine(lines, heard, dur) {
+function refine(lines, heard, dur, loose = false) {
   const plain = lines.map((l) => ({ t: l.t + EARLY, ok: false })); const idx = lines.map((l, i) => (l.text ? i : -1)).filter((i) => i >= 0);
   const src = idx.map((i) => lines[i]); if (!heard.length || src.length < 3) return { lines: plain, shift: EARLY, n: 0 };
   const a = heard[0].t0 - 1, b = heard[heard.length - 1].t1 + 1;
   // 1) 가사 전체가 크게 밀려 있는지
-  const free = align(src, heard, dur).map((x, i) => (x.t != null && x.conf > 0.6 ? x.t - src[i].t : null)).filter((x) => x != null);
-  let g = 0; if (free.length >= 3) { const m = mid(free); if (mid(free.map((x) => Math.abs(x - m))) < 0.5 && Math.abs(m) > 1) g = m; }
+  const all0 = align(src, heard, dur).map((x, i) => (x.t != null && x.conf > 0.6 ? x.t - src[i].t : null)), free = all0.filter((x) => x != null);
+  const gs = loose ? shifts(src, heard) : null; if (loose && !gs) return { lines: plain, shift: EARLY, n: 0 };
+  let g = 0; if (!loose && free.length >= 3) { const m = mid(free); if (mid(free.map((x) => Math.abs(x - m))) < 0.5 && Math.abs(m) > 1) g = m; }
   // 2) 제 위치 근처에서 줄별로 다시 짝짓기
-  const al = align(src, heard, dur, src.map((l) => l.t + g + (g ? 0 : EARLY)));
+  const base = (i) => (gs ? gs[i] : g || EARLY), al = align(src, heard, dur, src.map((l, i) => l.t + base(i)));
   const cand = al.map((x, i) => (x.t != null && x.conf >= 0.5 && x.k0 <= 3 ? x.t - src[i].t : null)); const ds = cand.filter((x) => x != null); if (ds.length < 2) return { lines: plain, shift: EARLY, n: 0 };
   const all = mid(ds);
   const ok = cand.map((d, i) => { // 앞뒤 줄들과 동떨어진 값은 버린다
-    if (d == null) return null; const nb = []; for (let k = Math.max(0, i - 3); k <= Math.min(cand.length - 1, i + 3); k++) if (k !== i && cand[k] != null) nb.push(cand[k]);
-    return nb.length >= 2 ? (Math.abs(d - mid(nb)) <= 0.85 ? d : null) : al[i].conf >= 0.65 && Math.abs(d - g - (g ? 0 : EARLY)) <= 0.8 ? d : null;
+    if (d == null) return null; const nb = []; for (let k = Math.max(0, i - 3); k <= Math.min(cand.length - 1, i + 3); k++) if (k !== i && cand[k] != null && (!gs || Math.abs(gs[k] - gs[i]) < 0.9)) nb.push(cand[k]);
+    return nb.length >= 2 ? (Math.abs(d - mid(nb)) <= 0.85 ? d : null) : al[i].conf >= 0.65 && Math.abs(d - base(i)) <= 0.8 ? d : null;
   });
   const out = plain; let last = -9;
+  const skip = new Set(); if (gs) { // 소리로 확인한 줄 사이에 들어갈 자리가 없는 줄 = 건너뛴 가사
+    const at = src.map((l, i) => l.t + (ok[i] ?? gs[i])), sure = ok.map((d, i) => (d != null ? i : -1)).filter((i) => i >= 0);
+    src.forEach((l, i) => { if (ok[i] != null) return; const p = sure.filter((k) => k < i).pop(), n = sure.find((k) => k > i); if ((n != null && at[i] > at[n] - 0.6) || (p != null && at[i] < at[p] + 0.6)) skip.add(i); });
+  }
   src.forEach((l, i) => {
+    if (skip.has(i)) { out[idx[i]] = { t: Math.max(0, last), ok: false, skip: true }; return; }
     const near = []; for (let w = 1; w < 7 && near.length < 3; w++) for (const k of [i - w, i + w]) if (ok[k] != null) near.push(ok[k]);
-    const d = ok[i] ?? (near.length ? mid(near) : all); let t = Math.max(0, l.t + d); if (t < last + 0.25) t = last + 0.25; last = t;
+    const d = ok[i] ?? (gs ? (near.length && Math.abs(mid(near) - gs[i]) < 1.3 ? mid(near) : gs[i]) : near.length ? mid(near) : all); let t = Math.max(0, l.t + d); if (t < last + 0.25) t = last + 0.25; last = t;
     const o = (out[idx[i]] = { t, ok: ok[i] != null });
     if (o.ok) { const x = al[i]; o.end = x.end; const kf = []; for (const [k, pt] of x.pts) { const f = k / x.n; if (pt > t && (!kf.length || (f > kf[kf.length - 1][0] + 0.08 && pt > kf[kf.length - 1][1] + 0.05))) kf.push([+f.toFixed(3), +(pt - t).toFixed(2)]); } o.kf = kf; }
   });
@@ -101,4 +136,4 @@ function refine(lines, heard, dur) {
 }
 
 const toLrc = (lines, ts) => lines.map((l, i) => { const t = Math.max(0, ts[i]); return `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]${l.text}`; }).join('\n');
-module.exports = { spoken, refine, EARLY, align, fill, morae, toLrc };
+module.exports = { spoken, refine, vote, shifts, EARLY, align, fill, morae, toLrc };

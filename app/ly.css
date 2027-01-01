@@ -7,7 +7,6 @@
 .ly .ln .f{position:absolute;inset:0;padding:inherit;clip-path:inset(-90% 100% -90% 0)}
 .ly .wrap .ln{white-space:normal;text-wrap:balance;word-break:keep-all}.ly .wrap .f{display:none}
 .ly small{display:block;font-size:.44em;font-weight:600;line-height:1.4;color:#fff;letter-spacing:.02em;-webkit-text-stroke:.16em rgba(12,10,24,.82);paint-order:stroke fill}
-.ly.step .row{animation:rise .24s cubic-bezier(.2,.8,.25,1)}@keyframes rise{from{transform:translateY(.55em)}}
 .ly .dots{display:inline-flex;gap:.35em;align-items:center;height:1lh;vertical-align:top}.ly .dots i{width:.28em;height:.28em;border-radius:50%;background:var(--al);box-shadow:0 0 0 .07em rgba(12,10,24,.8)}
 
 /* 화면 왼쪽·오른쪽에 붙였을 때 */
@@ -34,8 +33,7 @@
 /* 앨범 카드 */
 .t-card{flex-direction:row;align-items:center;text-align:left;gap:calc(var(--s)*.6);background:linear-gradient(100deg,var(--dk),rgba(16,13,24,.86));border-radius:calc(var(--s)*.5);padding:calc(var(--s)*.42) calc(var(--s)*.95) calc(var(--s)*.42) calc(var(--s)*.42)}
 .t-card .cv{flex:none;width:calc(var(--s)*3);height:calc(var(--s)*3);border-radius:calc(var(--s)*.26);object-fit:cover;background:linear-gradient(150deg,var(--al),var(--a) 45%,var(--ad))}
-.t-card .cv:not([src]){content:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}.t-card .rows{min-width:0}.t-card .row{font-weight:750}.t-card .ln{padding:0}.t-card .prev,.t-card .next{opacity:.55;font-weight:550;font-size:calc(var(--s)*.56)}
+.t-card .cv:not([src]){content:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}.t-card .rows{min-width:0}.t-card .row{font-weight:720}.t-card .ln{padding:0}.t-card .prev,.t-card .next{opacity:.55;font-size:calc(var(--s)*.56)}
 .t-card .b{color:rgba(255,255,255,.62)}.t-card .prev .b,.t-card .next .b{color:#fff}.t-card .f{color:#fff}.t-card small{-webkit-text-stroke:0;opacity:.7;font-weight:500}
 .rows{display:contents}.t-card .rows{display:block}
 .back:not(.t-card){background:rgba(12,10,24,var(--bg,0));border-radius:calc(var(--s0)*.4);padding:calc(var(--s0)*.3) calc(var(--s0)*.8)}
-@media(prefers-reduced-motion:reduce){.ly.step .row{animation:none}}

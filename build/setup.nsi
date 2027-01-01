@@ -42,11 +42,11 @@ Section
   SetOutPath "$INSTDIR"
   File /r "${SRC}/*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortCut "$DESKTOP\흥얼.lnk" "$INSTDIR\heungeol.exe"
-  CreateShortCut "$SMPROGRAMS\흥얼.lnk" "$INSTDIR\heungeol.exe"
+  CreateShortCut "$DESKTOP\흥얼.lnk" "$INSTDIR\heungeol.exe" "" "$INSTDIR\heungeol.ico"
+  CreateShortCut "$SMPROGRAMS\흥얼.lnk" "$INSTDIR\heungeol.exe" "" "$INSTDIR\heungeol.ico"
   WriteRegStr HKCU "${UN}" "DisplayName" "흥얼"
   WriteRegStr HKCU "${UN}" "DisplayVersion" "${VER}"
-  WriteRegStr HKCU "${UN}" "DisplayIcon" "$INSTDIR\heungeol.exe"
+  WriteRegStr HKCU "${UN}" "DisplayIcon" "$INSTDIR\heungeol.ico"
   WriteRegStr HKCU "${UN}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKCU "${UN}" "NoModify" 1
   WriteRegDWORD HKCU "${UN}" "NoRepair" 1

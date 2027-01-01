@@ -7,11 +7,39 @@ function sing(f, l, el, o) {
   for (const [x, t] of l.kf || []) if (t < D - 0.05) fr.push({ offset: t / D, clipPath: at(x) }); fr.push({ offset: 1, clipPath: 'inset(-90% -4% -90% 0)' });
   const a = f.animate(fr, { duration: (D * 1000) / (o.rate || 1), delay: (-(el || 0) * 1000) / (o.rate || 1), fill: 'both' }); if (o.paused) a.pause();
 }
+const MOVE = 520, EASE = 'cubic-bezier(.32,.06,.12,1)', FADE = 420; // 줄이 넘어가는 시간(ms)
 function lyRow(l, c, o) {
-  const r = mk('div', 'row ' + c), n = mk('span', 'ln'); n.append(mk('span', 'b', l ? l.ko : ' '));
-  const el = c === 'cur' ? o.el : o.pel, go = l?.ko && o.sweep !== false && (c === 'cur' || (c === 'prev' && l.dur && el < l.dur)); // 앞줄을 아직 부르는 중이면 앞줄도 이어서 채운다
-  if (go) { const f = mk('span', 'f', l.ko); f.setAttribute('aria-hidden', 'true'); if (o.full) f.style.clipPath = `inset(-90% ${100 - o.full}% -90% 0)`; else sing(f, l, el, o); n.append(f); if (c === 'prev') { r.classList.add('on'); if (!o.paused) r.animate([{ opacity: 0.82 }, { opacity: 0.5 }], { duration: 300, delay: Math.max(0, l.dur - el) * 1000, fill: 'forwards' }); } }
-  r.append(n); if (c === 'cur' && o.orig && (l?.orig || o.wide)) r.append(mk('small', '', l?.orig || '\u00a0')); return r; // 원문이 없는 줄도 자리는 비워 둬서 높이가 그대로다
+  const r = mk('div', 'row ' + c), n = mk('span', 'ln'); n.append(mk('span', 'b', l ? l.ko : ' ')); if (l?.ko) r.dataset.k = (o.jump ?? '') + ':' + (l.k ?? l.ko);
+  const el = c === 'cur' ? o.el : o.pel, left = c === 'prev' && l?.dur ? l.dur - el : 0; // 앞줄에서 아직 남은 노래 시간
+  const gone = c === 'prev' ? (left > 0 ? -left * 1000 : Math.min(o.since ?? 1e9, -left * 1000)) : 0; // 앞줄의 색이 빠지기 시작한 지 몇 ms
+  if (l?.ko && o.sweep !== false && (c === 'cur' || (c === 'prev' && l.dur && gone < FADE))) {
+    const f = mk('span', 'f', l.ko); f.setAttribute('aria-hidden', 'true'); if (o.full) f.style.clipPath = `inset(-90% ${100 - o.full}% -90% 0)`; else if (c === 'cur' || left > 0) sing(f, l, el, o); else f.style.clipPath = 'none'; n.append(f);
+    if (c === 'prev') { r.classList.toggle('on', left > 0); r.left = Math.max(0, left * 1000); if (!o.paused) f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, delay: -gone, fill: 'both' }); }
+  }
+  r.append(n); if (c === 'cur' && o.orig && (l?.orig || o.dual)) r.append(mk('small', '', l?.orig || '\u00a0')); return r; // 원문이 없는 줄도 자리는 비워 둬서 높이가 그대로다
+}
+// ── 줄이 넘어가는 움직임: 같은 줄은 지금 보이는 자리·크기에서 새 자리로 미끄러지고, 없어지는 줄은 위로 흐려지고, 새 줄은 아래에서 떠오른다 ──
+const rowsIn = (box) => [...box.querySelectorAll('.row')].filter((r) => !r.classList.contains('bye'));
+function snap(box) {
+  const b = box.getBoundingClientRect(); return rowsIn(box).map((el) => { const n = el.firstChild, q = n.getBoundingClientRect(), r = el.getBoundingClientRect(); return { el, k: el.dataset.k, cx: q.left + q.width / 2 - b.left, cy: q.top + q.height / 2 - b.top, top: r.top - b.top, left: r.left - b.left, w: r.width, fs: parseFloat(getComputedStyle(n).fontSize) * (q.height / (n.offsetHeight || 1)), op: +getComputedStyle(el).opacity }; });
+}
+function glide(box, from, since) {
+  const t = Math.max(0, since), b = box.getBoundingClientRect(), used = new Set(), run = (e, fr, p) => { const a = e.animate(fr, { duration: MOVE, easing: EASE, fill: 'backwards', ...p }); a.currentTime = t; return a; };
+  const now = rowsIn(box).map((el) => { const n = el.firstChild, q = n.getBoundingClientRect(); return { el, n, q, op: +getComputedStyle(el).opacity, fs: parseFloat(getComputedStyle(n).fontSize) }; }); // 먼저 다 잰 다음에 움직인다
+  for (const x of now) {
+    const { el, n, q } = x, old = el.dataset.k && from.find((y) => y.k === el.dataset.k && !used.has(y));
+    if (old) {
+      used.add(old); const s = old.fs / x.fs; n.style.transformOrigin = '50% 50%'; run(n, [{ transform: `translate(${(old.cx - (q.left + q.width / 2 - b.left)).toFixed(2)}px,${(old.cy - (q.top + q.height / 2 - b.top)).toFixed(2)}px) scale(${s.toFixed(4)})` }, { transform: 'none' }]);
+      if (!el.left) run(el, [{ opacity: old.op }, { opacity: x.op }]);
+      const sm = el.querySelector('small'); if (sm) run(sm, [{ opacity: 0 }, { opacity: 0, offset: 0.42 }, { opacity: getComputedStyle(sm).opacity }], { easing: 'linear' });
+    } else { if (!el.left) run(el, [{ opacity: 0 }, { opacity: x.op }]); if (el.dataset.k) run(n, [{ transform: 'translateY(.55em)' }, { transform: 'none' }]); }
+  }
+  for (const y of from) { // 없어지는 줄. 이어지는 줄이라도 밑에 달린 원문은 따로 흐려진다
+    const kept = used.has(y), sm = y.el.querySelector('small'); if ((kept && !sm) || t > MOVE * 0.6 || (!kept && !y.el.textContent.trim() && !y.el.querySelector('.dots'))) continue;
+    const g = y.el; g.classList.add('bye'); g.style.cssText = `position:absolute;margin:0;top:${y.top.toFixed(1)}px;left:${y.left.toFixed(1)}px;width:${y.w.toFixed(1)}px;max-width:none;pointer-events:none`; if (kept) g.firstChild.style.visibility = 'hidden';
+    box.append(g); for (const a of g.getAnimations()) if (a.effect.getKeyframes().some((k) => 'opacity' in k)) a.cancel();
+    const a = run(g, kept ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: y.op, transform: 'none' }, { opacity: 0, transform: 'translateY(-.45em)' }], { duration: MOVE * (kept ? 0.2 : 0.6), fill: 'both' }); a.onfinish = () => g.remove();
+  }
 }
 // 이 곡에서 쓸 가사 폭. 곡이 바뀔 때만 다시 잰다
 const wides = new Map();
@@ -20,17 +48,26 @@ function wideOf(box, o) {
   const t = mk('div', box.className); t.style.cssText = box.style.cssText + ';position:absolute;visibility:hidden;width:max-content;max-width:none;left:0;top:0'; const r = lyRow({ ko: o.wide }, 'cur', { sweep: false }); t.append(r); box.parentElement.append(t);
   const w = Math.ceil(r.firstChild.getBoundingClientRect().width); t.remove(); wides.set(k, w); return w;
 }
-/** o: {theme,rows,orig,size,bg,art,el,sweep,full,wide}, L: {prev,cur,next,next2,count}
- *  wide(그 곡의 긴 줄)를 주면 줄이 바뀌어도 가로세로 크기가 변하지 않는다 */
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** o: {theme,rows,orig,size,bg,art,el,sweep,full,wide,dual,jump}, L: {i,prev,cur,next,next2,count}
+ *  dual(원문이 따로 있는 곡)이면 원문 자리를 늘 비워 두고, wide(그 곡의 긴 줄)를 주면 줄이 바뀌어도 가로세로 크기가 변하지 않는다. glide를 주면 줄이 바뀔 때 부드럽게 넘어간다 */
 function drawLy(box, L, o) {
+  const id = (o.jump ?? '') + ':' + L.i, T = performance.now(); if (!o.glide || calm.matches) box.step = null; else if (box.at !== id) box.step = { from: box.at != null ? snap(box) : [], t: T }; box.at = o.glide ? id : null; // 넘어가는 도중에 다시 그려도(커버 도착 등) 움직임이 이어진다
+  const step = box.step && T - box.step.t < MOVE ? box.step : null; o = { ...o, since: box.step ? T - box.step.t : 1e9 };
   box.className = `ly t-${o.theme}${o.bg ? ' back' : ''}`; box.style.setProperty('--s0', o.size + 'px'); if (!['neon', 'pen'].includes(o.theme)) box.style.setProperty('--s', o.size + 'px'); else box.style.removeProperty('--s'); box.style.setProperty('--bg', (o.bg || 0) / 100);
   const rows = []; if (o.rows >= 3) rows.push(lyRow(L.prev, 'prev', o));
-  if (L.cur) rows.push(lyRow(L.cur, 'cur', o)); else { const r = mk('div', 'row cur'), d = mk('span', 'dots'); for (let i = 0; i < (L.count > 0 && L.count <= 5 ? L.count : 3); i++) { const k = mk('i'); if (!(L.count <= 5)) k.style.opacity = 0.4; d.append(k); } r.append(d); if (o.orig && o.wide) r.append(mk('small', '', '\u00a0')); rows.push(r); }
+  if (L.cur) rows.push(lyRow(L.cur, 'cur', o)); else { // 쉬는 구간: 점 세 개가 시작 3초 전부터 하나씩 꺼진다
+    const r = mk('div', 'row cur'), d = mk('span', 'dots'), n = L.count; for (let i = 0; i < 3; i++) { const k = mk('i'), on = n > 3 || n == null ? 0.38 : i < n ? 1 : 0.16; k.style.opacity = on; if (!calm.matches && n <= 3 && (n === 3 || i === n)) k.animate([{ opacity: n === 3 ? 0.38 : 1 }, { opacity: on }], { duration: 300, easing: 'ease-out' }); d.append(k); }
+    r.append(d); if (o.orig && o.dual) r.append(mk('small', '', '\u00a0')); rows.push(r);
+  }
   rows.push(lyRow(L.next, 'next', o)); if (o.rows >= 4) rows.push(lyRow(L.next2, 'next', o));
-  const card = o.theme === 'card', g = mk('div', 'rows'); g.append(...rows); box.replaceChildren(); if (card) { const i = mk('img', 'cv'); i.alt = ''; if (o.art) i.src = o.art; box.append(i); } box.append(g);
+  const card = o.theme === 'card', g = mk('div', 'rows'); g.append(...rows); const cv = card && box.querySelector('.cv'); box.replaceChildren(); if (card) { const i = cv || mk('img', 'cv'); i.alt = ''; if (o.art ? i.src !== o.art : i.hasAttribute('src')) { if (o.art) i.src = o.art; else i.removeAttribute('src'); } box.append(i); } box.append(g);
   let max = (o.max || box.parentElement.clientWidth) - (card ? o.size * 5 : o.size * 0.6 + (o.bg ? o.size * 1.6 : 0)); box.style.width = '';
   if (o.wide) { max = Math.min(max, Math.max(o.size * 8, wideOf(box, o))); if (card) g.style.width = max + 'px'; else { const c = getComputedStyle(box); box.style.width = max + parseFloat(c.paddingLeft) + parseFloat(c.paddingRight) + 'px'; } }
   // 유난히 긴 줄은 그 줄 글자만 줄이고, 그래도 길면 같은 높이 안에서 두 줄로
   for (const r of rows) { const n = r.firstChild, w = n.getBoundingClientRect().width; if (w > max + 1) { const k = max / w, lh = parseFloat(getComputedStyle(r).lineHeight); if (k > 0.6) { n.style.fontSize = Math.floor(k * 1000) / 1000 + 'em'; n.style.lineHeight = lh + 'px'; } else { r.classList.add('wrap'); n.style.cssText = `max-width:${max}px;font-size:${Math.min(0.52, k * 1.75).toFixed(3)}em;line-height:${lh / 2}px`; } } }
+  if (step) glide(box, step.from, T - step.t);
+  for (const r of rows) if (r.left) { const a = step?.from.find((y) => y.k && y.k === r.dataset.k)?.op ?? 0, hi = +getComputedStyle(r).opacity; r.classList.remove('on'); const lo = +getComputedStyle(r).opacity; r.classList.add('on'); // 앞줄을 아직 부르는 중: 다 부를 때까지 밝게 두었다가 가라앉힌다
+    const s = o.since, end = r.left + (s < MOVE ? s : 0), D = end + FADE, m = Math.min(MOVE, end); if (!o.paused) { const k = r.animate([{ opacity: s < MOVE ? a : hi, easing: 'ease-out' }, { opacity: hi, offset: m / D }, { opacity: hi, offset: end / D, easing: 'ease-in-out' }, { opacity: lo }], { duration: D, fill: 'forwards' }); if (s < MOVE) k.currentTime = s; } }
 }
 function setColors(el, c) { for (const k of ['a', 'al', 'ad', 'ad2', 'dk']) el.style.setProperty('--' + k, c[k]); }

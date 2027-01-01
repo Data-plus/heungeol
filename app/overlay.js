@@ -1,5 +1,5 @@
-const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, lastI = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0;
-const SAMPLE = { i: 0, prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
+const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0;
+const SAMPLE = { i: 'm', prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
 const keyName = (k) => (k || '').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓');
 function info(box, s, q) {
   const img = mk('img'); img.alt = ''; const p = mk('p'); const a = s.art && art.url === s.art && art.data; if (a) img.src = a; box.classList.toggle('noart', !a);
@@ -18,16 +18,18 @@ function paint() {
   if (k !== lastTop) {
     lastTop = k; const a = $('ask'), c = $('card'), n = $('note');
     a.className = 'pop' + (v.ask ? (v.ask.small ? ' on small' : ' on') : '');
-    if (v.ask) { info(a, { ...v.ask, main: v.ask.title }, '이 노래 맞나요?'); const ks = mk('div', 'keys'); for (const [id, t] of [['yes', '맞아요'], ['no', '아니에요']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.append(ks); }
+    if (v.ask) { info(a, { ...v.ask, main: v.ask.title }, v.ask.again ? '다시 들어도 이 노래로 들려요' : '이 노래 맞나요?'); const ks = mk('div', 'keys'); for (const [id, t] of [['yes', '맞아요'], ['no', '아니에요']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.append(ks); }
     c.className = 'pop' + (showCard ? ' on' : ''); if (showCard) info(c, v.song);
     n.className = 'pop' + (v.note && !v.ask ? ' on' : ''); n.textContent = v.note || '';
   }
   document.body.classList.toggle('paused', !!v.paused);
-  const L = moving ? v.lines || SAMPLE : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0 }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, moving]); if (lk === lastLy) return; lastLy = lk;
-  const box = $('ly'); if (!L) { box.replaceChildren(); lastI = null; return; }
+  const L = moving ? v.lines || SAMPLE : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0, count: L.count > 3 ? 9 : L.count }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, v.dual, moving]); if (lk === lastLy) return; lastLy = lk;
+  const box = $('ly'); if (!L) { if (!box.firstChild || out) return; // 노래가 끝나면 스르르 사라진다
+    const gone = () => { out?.cancel(); out = null; box.replaceChildren(); box.at = box.step = null; }; if (calm.matches) return gone();
+    out = box.animate([{ opacity: getComputedStyle(box).opacity }, { opacity: 0 }], { duration: 320, easing: 'ease-in', fill: 'forwards' }); out.onfinish = () => { gone(); layout(); }; return; }
+  if (out) { const a = out; out = null; a.onfinish = null; a.cancel(); } // 사라지는 중에 다시 나오면 되돌린다
   const late = v.paused ? 0 : ((performance.now() - at) / 1000) * (L.rate || 1); // 글꼴·커버가 늦게 와서 다시 그릴 때도 색 채우기가 이어지게
-  drawLy(box, L, { ...cfg, art: art.data, el: (L.el || 0) + late, pel: (L.pel || 0) + late, rate: L.rate, paused: v.paused, max: innerWidth - 28, wide: v.wide || (moving ? SAMPLE.cur.ko : '') });
-  if (lastI !== null && L.i === lastI + 1) { void box.offsetWidth; box.classList.add('step'); } lastI = L.i;
+  drawLy(box, L, { ...cfg, art: art.data, el: (L.el || 0) + late, pel: (L.pel || 0) + late, rate: L.rate, paused: v.paused, max: innerWidth - 28, wide: v.wide || (moving ? SAMPLE.cur.ko : ''), dual: v.lines ? v.dual : true, jump: v.jump, glide: !moving });
 }
 hum.on('view', (x) => { v = x; at = performance.now(); draw(); });
 hum.on('art', (x) => { art = x; setColors(document.documentElement, x.colors); lastTop = ''; draw(); });

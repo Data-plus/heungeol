@@ -66,7 +66,7 @@ function offer() { // 정밀 싱크를 켤지 처음 한 번 묻는다
 }
 function news() {
   const u = d.upd, go = u && (u.state === 'ready' || u.state === 'installer'); $('ur').hidden = !u; $('dot2').hidden = !go; if (!u) return;
-  $('up').textContent = { ready: `${u.version}으로 업데이트`, installer: `${u.version} 설치 파일 받기`, working: '받는 중', done: '다시 켜는 중', checking: '확인하는 중', offline: '다시 확인하기', failed: '다시 해보기' }[u.state] || '확인하기'; $('up').disabled = ['working', 'done', 'checking'].includes(u.state);
+  $('up').textContent = { ready: `${u.version} 버전으로 업데이트`, installer: `${u.version} 설치 파일 받기`, working: '받는 중', done: '다시 켜는 중', checking: '확인하는 중', offline: '다시 확인하기', failed: '다시 해보기' }[u.state] || '확인하기'; $('up').disabled = ['working', 'done', 'checking'].includes(u.state);
   const n = { ready: u.notes, installer: u.notes, latest: '최신 버전입니다.', offline: '확인하지 못했습니다. 인터넷 연결을 확인하세요.', failed: '업데이트하지 못해서 원래대로 되돌렸습니다. 잠시 뒤 다시 해보세요.' }[u.state] || ''; $('un').textContent = n; $('un').hidden = !n;
 }
 function song() {
