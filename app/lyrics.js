@@ -39,6 +39,8 @@ function mergeLrc(list) {
 }
 
 // 글자가 같은 노래인지(부른 사람만 다른 같은 곡, 표기만 다른 등록)
+/** 곡명이 똑같을 때 같은 노래로 볼지: 짧고 흔한 제목은 길이까지 같아야 하고, 긴 일본어 제목은 그것만으로 충분하다 */
+const twin = (n, d) => n.length > 2 && Math.abs(d) < (n.length > 5 ? (/^[\u3040-\u9fff]+$/.test(n) ? 60 : 4.5) : 2.5);
 const ROMAN = /\b(neun|eun|reul|eul|nae|naega|neoui|neoreul|geudae|geu|sarang\w*|eopseo\w*|isseo\w*|hajiman|haneun|gateun|jima|nal|neol|uri\w*)\b/gi; // 로마자로 옮겨 적은 한국어 가사
 const LINES = new Map();
 function alike(a, b) {
@@ -113,18 +115,19 @@ class Lyrics {
     if (best[0]?.conf >= 0.82) return titled(best);
     const song = (x) => ({ t: trackNames(x.title, artNames(x.art || x.artist)), a: artNames(x.art || x.artist) }), same = (x, y) => { const p = song(x), q = song(y); return p.t.some((n) => q.t.some((m) => n === m || (Math.min(n.length, m.length) > 3 && sim(n, m) > 0.9))) && p.a.some((n) => q.a.some((m) => n === m || sim(n, m) > 0.8)); };
     const near = (x, y) => song(x).t.some((n) => song(y).t.some((m) => Math.min(n.length, m.length) > 1 && (n.includes(m) || m.includes(n))));
-    const groups = []; // 같은 노래끼리 묶는다: 표기가 달라도 같은 영상들이 가리키면 같은 노래다
-    for (const v of votes) { const w = groups.find((z) => same(z.v.x, v.x) || (Math.abs(z.v.x.duration - v.x.duration) < 2.5 && song(z.v.x).t.some((n) => n.length > 2 && song(v.x).t.includes(n))) || (!!z.v.x.lrc && !!v.x.lrc && alike(z.v.x.lrc, v.x.lrc)) || ((near(z.v.x, v.x) || song(v.x).t.some((n) => song(z.v.x).a.includes(n)) || song(z.v.x).a.some((n) => song(v.x).a.includes(n)) || Math.abs(z.v.x.duration - v.x.duration) < 3) && [...v.by].filter((i) => z.v.by.has(i)).length > v.by.size * 0.5)); if (w) { w.l.push(v); w.n = Math.max(w.n, v.n); w.r = Math.max(w.r, v.r); w.s = Math.max(w.s, v.s); } else groups.push({ v, l: [v], n: v.n, r: v.r, s: v.s }); }
-    for (const g of groups) { g.who = g.l.some((v) => hasArtist(tk, v.x.art || v.x.artist)); if (g.who) g.n *= 1.5; } groups.sort((x, y) => y.n - x.n); // 내 제목에 가수까지 적힌 곡을 앞세운다
+    const groups = []; /* 같은 노래끼리 묶는다: 표기가 달라도 같은 영상들이 가리키면 같은 노래다 */
+    for (const v of votes) { const w = groups.find((z) => same(z.v.x, v.x) || song(z.v.x).t.some((n) => song(v.x).t.includes(n) && twin(n, z.v.x.duration - v.x.duration)) || (!!z.v.x.lrc && !!v.x.lrc && alike(z.v.x.lrc, v.x.lrc)) || ((near(z.v.x, v.x) || song(v.x).t.some((n) => song(z.v.x).a.includes(n)) || song(z.v.x).a.some((n) => song(v.x).a.includes(n)) || Math.abs(z.v.x.duration - v.x.duration) < 3) && [...v.by].filter((i) => z.v.by.has(i)).length > v.by.size * 0.5)); if (w) { w.l.push(v); w.n = Math.max(w.n, v.n); w.r = Math.max(w.r, v.r); w.s = Math.max(w.s, v.s); } else groups.push({ v, l: [v], n: v.n, r: v.r, s: v.s }); }
+    const wa = Math.max(0, ...groups.flatMap((g) => g.l.map((v) => v.wa || 0))); // 작품명 옆에 가수까지 적힌 곡이 있으면 그 곡만 앞세운다
+    for (const g of groups) { g.who = g.l.some((v) => hasArtist(tk, v.x.art || v.x.artist)) || g.l.some((v) => (wa ? v.wa : v.w > 1)); if (g.who) g.n *= 1.5; else if (wa) g.n *= wa > 1 ? 0.25 : 0.5; } groups.sort((x, y) => y.n - x.n); // 내 제목에 가수까지 적힌 곡을 앞세운다
     this.groups = groups;
     const top = groups[0], out = [], clue = tk.music || music; let sure = false;
     if (top) {
       const who = top.who, what = top.l.some((v) => evidence(tk, v.x.title, v.x.artist).title >= 0.95), rival = groups[1]?.n || 0; // 내 제목에도 그 가수나 곡명이 적혀 있는지
       sure = top.r >= 0.2 && top.n >= (clue ? (who || what ? 2 : 3) : who ? 4 : 7) && top.n >= (who ? 2 : 3) * rival && (who || !what || top.s >= 0.5 || P.some((p) => /[^\x00-\u024f]/.test(p.w) && top.l.some((v) => song(v.x).t.includes(p.w)))); // 가수가 안 적힌 흔한 영어 제목은 표가 갈리면 믿지 않는다
       for (const g of groups.slice(0, 5)) { const first = g === top && sure; if (!first && !clue && !(g.n >= 5 && g.r >= 0.5)) continue; const weak = !first && (g.r < 0.1 || g.n < 2);
-        const l = g.l.filter((v) => !v.x.row && v.n * 4 >= g.n).map((v) => ({ ...v.x, score: 0.9 + v.x.fit + Math.min(0.04, v.n * 0.004) })).sort((x, y) => y.score - x.score), p = g.l.find((v) => v.x.row)?.x.row;
+        const l = g.l.filter((v) => !v.x.row && (v.n * 4 >= g.n || isJapanese(v.x.lrc))).map((v) => ({ ...v.x, score: 0.9 + v.x.fit + Math.min(0.04, v.n * 0.004) - (/^[^A-Z\u0100-\uffff]+$/.test(v.x.title + v.x.artist) ? 0.01 : 0) })).sort((x, y) => y.score - x.score), p = g.l.find((v) => v.x.row)?.x.row;
         const ko = isJapanese(l[0]?.lrc || p?.plainLyrics || '') ? g.l.find((v) => v.ko)?.ko || '' : '';
-        for (const x of titled(l, ko)) out.push({ ...x, conf: first ? 0.92 : 0.7, via: 'crowd', n: g.n, ...(first ? {} : { guess: true, weak }) }); if (!l.length && p) out.push(text(p, { via: 'crowd', n: g.n, ...(first ? {} : { conf: 0.7, guess: true, weak }) })); }
+        for (const x of titled(l, ko)) out.push({ ...x, conf: first ? 0.92 : 0.7, via: 'crowd', vid: g.l.find((v) => v.vid)?.vid, n: g.n, ...(first ? {} : { guess: true, weak }) }); if (!l.length && p) out.push(text(p, { via: 'crowd', n: g.n, ...(first ? {} : { conf: 0.7, guess: true, weak }) })); }
     }
     const rest = (l) => l.filter((x) => !out.some((y) => y.id === x.id)); if (sure) return [...out, ...rest(titled(best))];
     if (mine) return [...titled([text(mine)]), ...out, ...rest(best)];
@@ -132,27 +135,35 @@ class Lyrics {
     // 제목은 똑같은데 가수를 확인할 수 없는 곡들. 가수가 영어 이름으로만 등록된 경우가 많아 iTunes에 한글로 물어본다
     const twins = []; for (const x of rest(best)) { if (x.ev.title < 0.95 || (upper && x.duration > upper + 20)) continue; const a = artNames(x.artist), g = twins.find((y) => a.some((n) => y.a.has(n))); if (g) { g.l.push(x); a.forEach((n) => g.a.add(n)); } else twins.push({ a: new Set(a), l: [x] }); }
     twins.sort((a, b) => b.l.length - a.l.length);
-    const qs = [P.slice(0, 2).map((p) => p.t).join(' '), ...P.slice(0, 2).map((p) => p.t)], two = P.length > 1, it = /[가-힣]/.test(title) && qs[0] ? (await this.itunes(qs[0]))[0] : null, named = it && artNames(it.artist);
+    const qs = [P.slice(0, 2).map((p) => p.t).join(' '), ...P.slice(0, 2).map((p) => p.t)], two = P.length > 1, it = /[가-힣]/.test(title) && qs[0] ? (await this.itunes(qs[0], 1800))[0] : null, named = it && artNames(it.artist);
     const hit = named && twins.find((g) => named.some((n) => g.a.has(n))); if (hit) { twins.splice(twins.indexOf(hit), 1); twins.unshift(hit); }
     const clear = (hit && two && !top) || (!tried && twins.length === 1 && twins[0].l[0].ev.len >= 5); let extra = [];
-    if (it && two && !hit && (await Promise.all(qs.slice(1).map((q) => this.itunes(q)))).every((l) => l.some((x) => x.id === it.id))) // 곡명으로 찾아도, 가수로 찾아도 같은 곡이 나올 때만: 영어 제목으로 등록된 곡
+    if (it && two && !hit && (await Promise.all(qs.slice(1).map((q) => this.itunes(q, 1800)))).every((l) => l.some((x) => x.id === it.id))) // 곡명으로 찾아도, 가수로 찾아도 같은 곡이 나올 때만: 영어 제목으로 등록된 곡
       extra = (await this.find([{ title: it.title, artist: it.artist, w: 1 }], { duration: it.duration }).catch(() => [])).filter((x) => x.conf >= 0.85 && /[가-힣]/.test(x.lrc) && Math.abs(x.duration - it.duration) < 4 && (/ver/i.test(it.title) || !/\bver(sion|\.)|inst/i.test(x.title))).slice(0, 4).map((x) => ({ ...x, conf: 0.7, guess: true }));
     const tw = twins.flatMap((g, i) => g.l.map((x) => ({ ...x, conf: clear && !i ? (hit ? 0.9 : 0.84) : 0.7, ...(clear && !i ? {} : { guess: true, weak: tried && !(i === 0 && hit) }) })));
     if (extra.length && groups.some((g) => g.l.some((v) => same(v.x, extra[0])))) extra = extra.map(({ guess, ...x }) => ({ ...x, conf: 0.9 })); // 음원 사이트와 다른 영상들이 같은 곡을 말하면 확실하다
-    const res = (clear ? [...titled(tw), ...out, ...extra] : [...extra, ...out, ...titled(tw)]).sort((x, y) => !!x.weak - !!y.weak), more = [], used = new Set(res.map((x) => x.id)); // 마지막으로, 곡명이 비슷하기라도 한 것들
+    extra = titled(extra); const res = (clear ? [...titled(tw), ...out, ...extra] : [...extra, ...out, ...titled(tw)]).sort((x, y) => !!x.weak - !!y.weak), more = [], used = new Set(res.map((x) => x.id)); // 마지막으로, 곡명이 비슷하기라도 한 것들
     for (const x of best) if (!used.has(x.id)) more.push({ ...x, conf: Math.min(x.conf, 0.6), ...(Math.max(x.ev.title, x.conf) >= 0.4 && (x.ev.title >= 0.3 || x.by) ? { guess: true, weak: true } : {}) }); return [...res, ...titled(more).sort((x, y) => !!y.guess - !!x.guess || y.score - x.score)];
   }
   /** 후보 목록을 노래별로 묶는다. 표기만 다른 같은 노래는 하나로. 반환: [[같은 노래의 가사들], …] */
   songs(list, max = 3) {
     const out = [], k = (x) => word((x.title || '').replace(/[(\[（].*$/, '')) || word(x.title);
-    for (const x of list) { const a = artNames(x.artist), g = out.find(([y]) => (x.lrc && y.lrc && alike(x.lrc, y.lrc)) || (k(x) === k(y) && artNames(y.artist).some((n) => a.includes(n)))); if (g) g.push(x); else out.push([x]); }
+    for (const x of list) { const a = artNames(x.artist), tn = trackNames(x.title, a), g = out.find(([y]) => (x.lrc && y.lrc && alike(x.lrc, y.lrc)) || trackNames(y.title, artNames(y.artist)).some((n) => n.length > 5 && tn.includes(n) && twin(n, x.duration - y.duration)) || ((k(x) === k(y) || (x.vid && x.vid === y.vid) || (x.duration > 60 && Math.abs(x.duration - y.duration) < 1.2)) && artNames(y.artist).some((n) => a.includes(n)))); if (g) g.push(x); else out.push([x]); }
     return out.slice(0, max);
+  }
+  /** 적은 말 그대로 유튜브에 물어, 나온 영상들이 가장 많이 말하는 곡들 */
+  async _wide(q) {
+    const tk = tokens(q, ''), g = await this.crowd.gather(tk, '', [], true, q); if (!g) return []; const rows = new Map(), qs = new Set(g.sib.slice(0, 14).map((s) => queries(s.tk)[0]).filter(Boolean));
+    for (const l of await Promise.all([...qs].slice(0, 10).map((x) => this._get('/search', { q: x }).catch(() => [])))) for (const r of l || []) if (r?.syncedLyrics) rows.set(r.id, r);
+    const ja = [...rows.values()].some((r) => isJapanese(r.syncedLyrics)), V = this.crowd.vote(g, [...rows.values()].map((r) => ({ id: r.id, title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration, lrc: r.syncedLyrics })), tk).filter((v) => v.by.size);
+    V.sort((x, y) => y.n - x.n || (ja && isJapanese(y.x.lrc) - isJapanese(x.x.lrc))); return V.map((v) => ({ ...v.x, title: tidy(v.x.title, v.x.artist, v.x.lrc), vid: v.vid, conf: 0.6 }));
   }
   /** 사람이 적은 말로 찾기: 번역된 제목이어도 되고, 가수만 적어도 된다 */
   async typed(q, { upper = null } = {}) {
-    const [a, b] = await Promise.all([this.lookup(q, { upper, music: true }).catch(() => []), this._get('/search', { q }).catch(() => null)]); if (!a.length && !b) throw new Error('가사 서버 응답 없음');
-    const seen = new Set(), out = []; for (const x of [...a.filter((x) => x.guess || x.conf >= 0.3), ...(b || []).filter((r) => r.syncedLyrics || r.plainLyrics).map((r) => ({ id: r.id, title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration, lrc: r.syncedLyrics || '', ...(r.syncedLyrics ? {} : { plain: r.plainLyrics }) }))]) if (!seen.has(x.id)) { seen.add(x.id); out.push(x); }
-    return out.sort((x, y) => !!x.plain - !!y.plain);
+    const [a, w, b] = await Promise.all([this.lookup(q, { upper, music: true }).catch(() => []), this._wide(q).catch(() => []), this._get('/search', { q }).catch(() => null)]); if (!a.length && !w.length && !b) throw new Error('가사 서버 응답 없음');
+    const seen = new Set(), out = []; for (const x of [...a.filter((x) => x.conf >= 0.82 || (x.guess && !x.weak)), ...w, ...a.filter((x) => x.guess || x.conf >= 0.3), ...(b || []).filter((r) => r.syncedLyrics || r.plainLyrics).map((r) => ({ id: r.id, title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration, lrc: r.syncedLyrics || '', ...(r.syncedLyrics ? {} : { plain: r.plainLyrics }) }))]) if (!seen.has(x.id)) { seen.add(x.id); out.push(x); }
+    const S = this.songs(out.filter((x) => x.lrc), 5).map((l) => l[0]), one = (x) => S.filter((y) => artNames(y.artist).some((n) => artNames(x.artist).includes(n))).length > 2; // 한 가수의 여러 곡이 나왔으면 적은 말은 가수 이름이다
+    return out.sort((x, y) => !!x.plain - !!y.plain).map((x) => (x.ko && mains(tokens(q, '')).length < 2 && one(x) ? { ...x, ko: '' } : x));
   }
   /** 설명란에 적힌 원곡: "원곡: https://youtu.be/…", "Original: 僕のこと / Mrs. GREEN APPLE" */
   async _origin(desc) {
@@ -162,9 +173,9 @@ class Lyrics {
       const t = L[i].replace(/https?:\S+/g, ' ').replace(MARK, ' ').replace(/^[^\p{L}\p{N}「『【<〈《]+/u, '').trim(); if (t.length > 2 && t.length < 90 && !/작곡|편곡|믹싱|mix|illust|일러|영상|무단|저작권|문의|contact|copyright|rights/i.test(t)) out.push({ id: 'desc' + i, title: t, ch: '', sec: 0 }); }
     return out;
   }
-  async itunes(term) {
+  async itunes(term, ms = 5000) {
     const k = 'itunes|' + term; if (this.cache.has(k)) return this.cache.get(k);
-    try { const l = ((await (await this.fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term, country: 'us', entity: 'song', limit: 25 }), { signal: AbortSignal.timeout(5000) })).json()).results || []).map((r) => ({ id: r.trackId, title: r.trackName, artist: r.artistName, duration: r.trackTimeMillis / 1000, art: r.artworkUrl100 })); this.cache.set(k, l); if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value); return l; } catch { return []; }
+    try { const l = ((await (await this.fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term, country: 'us', entity: 'song', limit: 25 }), { signal: AbortSignal.timeout(ms) })).json()).results || []).map((r) => ({ id: r.trackId, title: r.trackName, artist: r.artistName, duration: r.trackTimeMillis / 1000, art: r.artworkUrl100 })); this.cache.set(k, l); if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value); return l; } catch { return []; }
   }
   // 시각 정보 없이 글자만 등록된 가사
   async findPlain(hyps) {

@@ -39,3 +39,14 @@
 .t-card,.back{overflow:clip}
 .rows{display:contents}.t-card .rows{display:block}
 .back:not(.t-card){background:rgba(12,10,24,var(--bg,0));border-radius:calc(var(--s0)*.4);padding:calc(var(--s0)*.3) calc(var(--s0)*.8)}
+
+/* 후보 미니 카드(게임 화면과 설정 창이 함께 쓴다). --cw 카드 폭, --n 장수 */
+.deck{--sq:linear(0,.061 5%,.214 10%,.412 15%,.613 20%,.788 25%,.921 30%,1.008 35%,1.053 40%,1.065 45%,1.056 50%,1.037 56%,1.014 64%,.999 74%,.996 84%,1);display:grid;grid-template-columns:repeat(var(--n),var(--cw,136px));gap:10px}
+.cd{position:relative;min-width:0;padding:8px 8px 10px;border:0;border-radius:18px;background:var(--cb,rgba(20,15,26,.88));color:#fff;font:inherit;text-align:left;box-shadow:0 10px 26px rgba(0,0,0,.34),inset 0 0 0 1px rgba(255,255,255,.1);animation:deal .62s var(--sq) calc(var(--k)*75ms) backwards}
+@keyframes deal{from{opacity:0;transform:translateY(34px) scale(.86) rotate(calc((var(--k) - (var(--n) - 1)/2)*5deg))}}
+.cd .pic{position:relative;aspect-ratio:1;border-radius:12px;overflow:clip;display:grid;place-items:center;background:linear-gradient(145deg,hsl(var(--h) 52% 52%),hsl(calc(var(--h) + 46) 48% 30%))}
+.cd .pic i{font:400 calc(var(--cw,136px)*.3)/1 Pretendard;color:rgba(255,255,255,.72)}.cd .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:pic .4s ease-out}@keyframes pic{from{opacity:0;transform:scale(1.08)}}
+.cd kbd{position:absolute;left:7px;top:7px;min-width:25px;height:25px;border-radius:8px;background:#fff;color:#1b1626;font:780 15px/25px Pretendard;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.cd b{display:block;margin:8px 3px 0;font-size:14.5px;font-weight:750;line-height:19px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cd small{display:block;margin:1px 3px 0;font-size:12px;font-weight:550;line-height:16px;color:rgba(255,255,255,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd.hit{z-index:1;animation:hit .62s var(--sq) forwards;box-shadow:0 14px 34px rgba(0,0,0,.45),0 0 0 3px var(--al)}@keyframes hit{to{transform:scale(1.09)}}.cd.bye{animation:bye .26s cubic-bezier(.5,0,.9,.5) forwards}@keyframes bye{to{opacity:0;transform:translateY(22px) scale(.9)}}
+@media(prefers-reduced-motion:reduce){.cd,.cd .pic img,.cd.hit,.cd.bye{animation:none}.cd.bye{opacity:0}}

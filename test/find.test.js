@@ -27,3 +27,9 @@ test('등록된 이름을 화면에 쓸 만하게 다듬는다', () => {
   const J = 'かな', K = '가나'; for (const [a, b, c, d] of [['怪獣の花唄 - Kaiju No Hanauta', 'Vaundy', J, '怪獣の花唄'], ['Through the Night (밤편지)', 'IU', K, '밤편지'], ['Mrs. GREEN APPLE - 僕のこと', 'Mrs. GREEN APPLE', J, '僕のこと'], ['W / X / Y', 'Tani Yuuki', J, 'W / X / Y'], ['LEVEL5 -judgelight-', 'fripSide', J, 'LEVEL5 -judgelight-']]) assert.equal(tidy(a, b, c), d);
   assert.equal(korean(tokens('만찬가(晩餐歌) cover', 'x'), '晩餐歌', 'tuki.'), '만찬가');
 });
+test('작품명은 영상에 적힌 그대로 쓰고, 노래 제목은 작품명으로 착각하지 않는다', () => {
+  const { workOf, tokens } = require('../app/title');
+  assert.equal(workOf('스즈미야 하루히의 우울 삽입곡 - God knows...'), '스즈미야 하루히의 우울 삽입곡'); assert.equal(workOf('혼잣말 (에로망가 선생 OP)'), '에로망가 선생 OP');
+  for (const t of ['버스커 버스커 - 벚꽃 엔딩', 'Ed Sheeran - Perfect', '아이유 - 밤편지', '도깨비 OST', '']) assert.equal(workOf(t), '', t);
+  for (const t of ['버스커 버스커 - 벚꽃 엔딩', 'Ed Sheeran - Perfect']) assert.ok(tokens(t, '').parts.every((p) => !p.work), t); assert.ok(tokens('버스커 버스커 - 벚꽃 엔딩', '').parts.some((p) => p.t === '벚꽃 엔딩'));
+});

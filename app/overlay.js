@@ -1,4 +1,4 @@
-const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0;
+const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0, deck = null, hold = 0, holdT = 0;
 const SAMPLE = { i: 'm', prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
 const keyName = (k) => (k || '').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓');
 function info(box, s, q) {
@@ -19,17 +19,20 @@ function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰
   size = { ...from, a: b.animate([{ left: from.l + 'px', width: from.w + 'px' }, { left: now.left + 'px', width: now.width + 'px' }], { duration: MOVE, easing: EASE }) }; size.a.currentTime = T - from.t;
 }
 function paint() {
-  const showCard = v.card && v.song && !v.ask && !v.note, lost = !v.ask && !v.note && v.lost, k = JSON.stringify([v.ask, v.lost, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no]);
+  const P = v.ask?.picks, D = $('deck'); if (P) deck = P; else if (deck) { // 고른 카드가 커졌다가 곡 카드로 넘어간다
+    const i = v.song ? deck.findIndex((x) => x.title === v.song.main) : -1; deck = null; choose(D, i < 0 ? null : i); $('pick').classList.add('off'); hold = performance.now() + (i < 0 ? 240 : 640); clearTimeout(holdT); holdT = setTimeout(() => { hold = 0; $('pick').className = 'pop'; D.replaceChildren(); delete D.dataset.deck; lastTop = ''; draw(); }, hold - performance.now()); }
+  if (P) { clearTimeout(holdT); hold = 0; $('pick').className = 'pop on' + (v.ask.small ? ' small' : ''); drawDeck(D, P); $('how').textContent = `Ctrl+Alt+1~${P.length}`; $('hown').textContent = keyName(cfg.keys.no); }
+  const showCard = v.card && v.song && !v.ask && !v.note && !hold, one = v.ask && !P && !hold ? v.ask : null, lost = !v.ask && !v.note && !hold && v.lost, k = JSON.stringify([one, !!P, lost, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no, cfg.keys.find]);
   if (k !== lastTop) {
     lastTop = k; const a = $('ask'), c = $('card'), n = $('note');
-    const P = v.ask?.picks; a.className = 'pop' + (v.ask ? (v.ask.small ? ' on small' : ' on') + (P ? ' list' : '') : lost ? (lost.small ? ' on small' : ' on') : '');
-    if (P) { const hd = mk('div', 'hd'); hd.append(mk('span', 'q', '이 중에 있나요?'), mk('span', 'how', 'Ctrl+Alt+숫자')); const rows = P.map((x, i) => { const r = mk('div', 'pk'), t = mk('p'); t.append(mk('b', '', x.title), mk('span', 's', [x.sub, x.artist].filter(Boolean).join('  /  '))); r.append(mk('kbd', '', String(i + 1)), t); return r; }), no = mk('div', 'hd'); no.append(mk('span', 'how', '없으면 ' + keyName(cfg.keys.no))); a.replaceChildren(hd, ...rows, no); }
-    else if (lost) { const p = mk('p'), ks = mk('div', 'keys'); p.append(mk('span', 'q', '제목을 적으면 찾아 드려요'), mk('b', '', '어떤 노래인지 못 찾았어요')); for (const [id, t] of [['find', '제목 적기'], ['no', '닫기']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.classList.add('noart'); a.replaceChildren(p, ks); }
-    else if (v.ask) { info(a, { ...v.ask, main: v.ask.title }, v.ask.again ? '다시 들어도 이 노래로 들려요' : '이 노래 맞나요?'); const ks = mk('div', 'keys'); for (const [id, t] of [['yes', '맞아요'], ['no', '아니에요']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.append(ks); }
+    a.className = 'pop' + (one ? (one.small ? ' on small' : ' on') : lost ? (lost.small ? ' on small' : ' on') : '');
+    const keys = (l) => { const ks = mk('div', 'keys'); for (const [id, t] of l) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } return ks; };
+    if (one) { info(a, { ...one, main: one.title }, one.again ? '다시 들어도 이 노래로 들려요' : '이 노래 맞나요?'); a.append(keys([['yes', '맞아요'], ['no', '아니에요']])); }
+    else if (lost) { const p = mk('p'); p.append(mk('span', 'q', '제목을 적으면 찾아 드려요'), mk('b', '', '어떤 노래인지 못 찾았어요')); a.classList.add('noart'); a.replaceChildren(p, keys([['find', '제목 적기'], ['no', '닫기']])); }
     c.className = 'pop' + (showCard ? ' on' : ''); if (showCard) info(c, v.song);
-    n.className = 'pop' + (v.note && !v.ask ? ' on' : ''); n.textContent = v.note || '';
+    n.className = 'pop' + (v.note && !v.ask && !hold ? ' on' : ''); n.textContent = v.note || '';
   }
-  document.body.classList.toggle('paused', !!v.paused);
+  document.body.classList.toggle('paused', !!v.paused); if (hold) return; // 고른 카드가 물러난 다음에 가사를 띄운다
   const L = moving ? v.lines || SAMPLE : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0, count: L.count > 3 ? 9 : L.count }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, v.dual, moving]); if (lk === lastLy) return; lastLy = lk;
   const box = $('ly'); if (!L) { if (!box.firstChild || out) return; // 노래가 끝나면 스르르 사라진다
     const gone = () => { out?.cancel(); out = null; box.replaceChildren(); box.at = box.step = null; }; if (calm.matches) return gone();

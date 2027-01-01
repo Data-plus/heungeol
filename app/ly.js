@@ -72,4 +72,15 @@ function drawLy(box, L, o) {
   for (const r of rows) if (r.left) { const a = step?.from.find((y) => y.k && y.k === r.dataset.k)?.op ?? 0, hi = +getComputedStyle(r).opacity; r.classList.remove('on'); const lo = +getComputedStyle(r).opacity; r.classList.add('on'); // 앞줄을 아직 부르는 중: 다 부를 때까지 밝게 두었다가 가라앉힌다
     const s = o.since, end = r.left + (s < MOVE ? s : 0), D = end + FADE, m = Math.min(MOVE, end); if (!o.paused) { const k = r.animate([{ opacity: s < MOVE ? a : hi, easing: 'ease-out' }, { opacity: hi, offset: m / D }, { opacity: hi, offset: end / D, easing: 'ease-in-out' }, { opacity: lo }], { duration: D, fill: 'forwards' }); if (s < MOVE) k.currentTime = s; } }
 }
+/**
+ * 미니 카드: 후보를 앨범 그림 카드로 나란히. picks: [{title, sub, artist, pic}], pick이 있으면 누를 수 있는 단추가 된다
+ * 같은 후보를 다시 그릴 때는 늦게 온 그림만 끼워 넣는다(나타나는 움직임이 다시 시작되지 않게)
+ */
+function drawDeck(box, picks, pick) {
+  const k = JSON.stringify(picks.map((x) => [x.title, x.artist])); box.classList.add('deck'); box.style.setProperty('--n', picks.length);
+  if (box.dataset.deck !== k) { box.dataset.deck = k; box.replaceChildren(...picks.map((x, i) => { const c = mk(pick ? 'button' : 'div', 'cd'), p = mk('div', 'pic'); c.style.setProperty('--k', i); let h = 0; for (const y of x.title + x.artist) h = (h * 31 + y.codePointAt(0)) % 360; p.style.setProperty('--h', h); p.append(mk('i', '', '♪'), mk('kbd', '', String(i + 1))); c.append(p, mk('b', '', x.title), mk('small', '', x.artist)); if (pick) { c.type = 'button'; c.title = [x.title, x.sub, x.artist].filter(Boolean).join(' / '); c.onclick = () => pick(i, c); } return c; })); }
+  picks.forEach((x, i) => { const p = box.children[i]?.firstChild; if (x.pic && p && !p.querySelector('img')) { const m = mk('img'); m.alt = ''; m.src = x.pic; p.insertBefore(m, p.lastChild); } });
+}
+/** 고른 카드는 커지고 나머지는 내려가며 사라진다 */
+function choose(box, i) { [...box.children].forEach((c, j) => c.classList.add(i == null ? 'bye' : i === j ? 'hit' : 'bye')); }
 function setColors(el, c) { for (const k of ['a', 'al', 'ad', 'ad2', 'dk']) el.style.setProperty('--' + k, c[k]); }

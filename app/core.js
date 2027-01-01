@@ -3,7 +3,7 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, screen, ipcMain, shell, clipboard, nativeImage } = require('electron');
 const fs = require('fs'), path = require('path');
 const { Engine } = require('./engine'), { Store } = require('./store'), { Reader } = require('./reading');
-const { Names } = require('./names'), { Asr } = require('./asr'), { loadArt, fromHex } = require('./art'), { Updater, REPO } = require('./update');
+const { Names } = require('./names'), { Asr } = require('./asr'), { loadArt, loadThumb, fromHex } = require('./art'), { Updater, REPO } = require('./update');
 const { Lyrics, appleDuration } = require('./lyrics'), shazam = require('./shazam'), { Link } = require('./server');
 
 module.exports = (keep) => {
@@ -116,6 +116,11 @@ async function update() { /* 켜 둔 채로 받아서 갈아 끼운다. 새 알�
   if (upd.info.restart || upd.touched.includes('app/main.js')) { store.flush(); app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); return app.quit(); } /* 껍데기가 바뀐 버전만 껐다 켠다 */
   try { await keep.swap(upd.touched, upd.info.version); } catch (e) { upd.fail(e); log('업데이트: ' + upd.error); }
 }
+/* 후보 카드의 그림: 앨범 그림, 없으면 같은 노래를 올린 유튜브 영상의 썸네일 */
+async function picOf(x) {
+  const yt = x.vid ? `https://i.ytimg.com/vi/${x.vid}/mqdefault.jpg` : null, art = await Promise.race([engine.artOf(x).catch(() => null), new Promise((r) => setTimeout(r, yt ? 1500 : 6000, null))]);
+  for (const u of [art, yt]) if (u) { const d = await loadThumb(u).catch(() => null); if (d) return d; } return null;
+}
 const slim = (r) => ({ id: r.id, title: r.title, artist: r.artist, album: r.album, duration: r.duration, plain: !!r.plain });
 const calls = {
   update,
@@ -123,7 +128,7 @@ const calls = {
   choose: (l) => engine.choose(l), paste: (t) => engine.setText(t),
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
   openBrowser: (id) => { const b = browsers().find((x) => x.id === id); clipboard.writeText(`${id}://extensions`); if (b) require('child_process').spawn(b.exe, ['--new-tab'], { detached: true, stdio: 'ignore' }).unref(); return !!b; },
-  search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => engine.lyrics.songs(await engine.find(q), 5).map((l) => { const n = names.quick(l[0].title, l[0].artist); return { ...slim(l[0]), main: n.main, sub: n.sub }; }),
+  search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => engine.lyrics.songs(await engine.find(q), 5).map((l) => { const n = names.quick(l[0].title, l[0].artist); return { ...slim(l[0]), vid: l[0].vid, main: l[0].ko || n.main, sub: l[0].ko ? n.main : n.sub }; }), pic: (x) => picOf({ title: String(x.title), artist: String(x.artist), duration: +x.duration || 0, vid: /^[\w-]{11}$/.test(x.vid) ? x.vid : null }),
   chooseId: (id) => engine.take(id), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
   webq: (q) => link.send({ type: 'openTab', url: 'https://search.naver.com/search.naver?query=' + encodeURIComponent(String(q).slice(0, 80) + ' 가사') }),
   word: (k, v) => { k = String(k || '').trim(); if (!k) return; if (v) store.data.words[k] = String(v).trim(); else delete store.data.words[k]; store.save(); reader.setWords(store.data.words); engine.reloadLines(); },
@@ -144,7 +149,7 @@ async function start(carry = null) {
   link.on('hello', (m) => { extVer = m.v; if (m.v !== EXT_VER) { if (!link.told) { link.told = true; link.send({ type: 'reload' }); } } else if (!cfg.seen) change({ seen: true }); });
   link.on('page', (m) => { const t = want || engine.seg?.raw; const n = t ? engine.setText(m.text, t) : 0; if (n) want = null; link.send({ type: 'imported', n, title: t?.nm?.main || t?.title }); pushStatus(); }); link.on('fail', (e) => { portFail = true; log(e); });
   link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', () => openSettings());
-  engine.on('ask', (c) => log(`물어봄: ${c.title} / ${c.artist}`));
+  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; if (P?.length > 1) for (const x of P) picOf(x.list[0]).then((d) => { x.pic = d; engine.last = ''; }, () => {}); });
   engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
     hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });

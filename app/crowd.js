@@ -18,8 +18,11 @@ class Crowd {
   async video(id) { const r = await this.fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), { signal: AbortSignal.timeout(5000) }); if (!r.ok) return null; const j = await r.json(); return { id, title: j.title, ch: j.author_name, sec: 0 }; }
 
   /** 이 제목과 같은 노래로 보이는 영상들. 반환: {sib: [{tk, sec, on: 겹치는 덩어리}], words: 자주 나온 덩어리들, mine: 내 덩어리들} */
-  async gather(tk, own = '', extra = [], loose = true) {
+  async gather(tk, own = '', extra = [], loose = true, raw = '') {
     const mine = mains(tk).slice(0, 6), sib = [...extra.map((v) => ({ tk: tokens(v.title, v.ch), sec: v.sec, on: mine, title: v.title, sure: true }))]; if (!mine.length) return null;
+    if (raw) { // 사람이 직접 적은 말(가수만, 작품명만, 틀린 맞춤법…): 유튜브가 찾아 준 것을 모두 관련 있다고 본다
+      for (const v of (await this.search(raw)).slice(0, 24)) if (v.sec < 1200) sib.push({ id: v.id, tk: tokens(v.title, v.ch), sec: v.sec, on: mine, title: v.title }); return { sib, words: [], mine, raw: true };
+    }
     const qs = [...new Set([mine.slice(0, 4).map((p) => p.t).join(' ').slice(0, 90), ...mine.slice(0, 4).map((p) => p.t.slice(0, 60))])];
     const lists = await Promise.all(qs.map((q) => this.search(q).catch(() => null))); if (lists.every((l) => !l) && !extra.length) throw new Error('유튜브 검색 실패');
     const seen = new Set(), self = word(own), part = (p, k) => { const ws = p.t.split(' ').filter((w) => w.length > 2 || (w.length > 1 && /[^\x00-\x7f]/.test(w))); return ws.length > 1 && ws.filter((w) => k.list.some((x) => x.w === w)).join('').length > p.w.length * 0.34; };
@@ -27,7 +30,7 @@ class Crowd {
       if (near && (sib.length > 4 || !loose)) break;
       for (const l of lists) for (const v of (l || []).slice(0, 20)) {
         if (seen.has(v.id) || word(v.title) === self || v.sec > 1200) continue; const k = tokens(v.title, v.ch), all = k.list.map((x) => x.w).join('');
-        const on = mine.filter((p) => spanOf(k.list, p.w) || (p.w.length > 2 && all.includes(p.w)) || (near && part(p, k))); if (on.length) { seen.add(v.id); sib.push({ tk: k, sec: v.sec, on, title: v.title }); }
+        const on = mine.filter((p) => spanOf(k.list, p.w) || (p.w.length > 2 && all.includes(p.w)) || (near && part(p, k))); if (on.length) { seen.add(v.id); sib.push({ id: v.id, tk: k, sec: v.sec, on, title: v.title }); }
       }
     }
     // 부른 사람과 곡명이 띄어쓰기만으로 붙어 있는 제목("아무개 너에게 닿기를"): 다른 영상들에 자주 나오는 부분만 떼어 낸다
@@ -48,13 +51,14 @@ class Crowd {
    * 등록된 곡마다 몇 개의 영상이 같은 곡이라고 말하는지. 많은 순서로 [{x, by, n, r}]
    * by: 곡명과 가수가 다 맞는 영상들, n: 표 수, s: 곡명이 같은 영상들 중 가수까지 같은 비율, r: 내 제목의 어느 덩어리가 들어간 영상들 중 이 곡의 비율(가수 이름만 겹친 것을 걸러낸다)
    */
-  vote({ sib, mine }, rows, tk) {
-    const on = mine.map((p) => sib.filter((s) => s.on.includes(p))), me = tk.parts.filter((p) => p.s).map((p) => p.w);
+  vote({ sib, mine, raw }, rows, tk) {
+    const on = mine.map((p) => sib.filter((s) => s.on.includes(p))), me = tk.parts.filter((p) => p.s).map((p) => p.w), work = mine.filter((p) => p.work), song = mine.some((p) => !p.work); // work: "작품명 OP1 - 곡명"의 작품명. 곡명이 아니라 가수처럼 쓴다
     return rows.map((x) => {
-      const art = x.art || x.artist, an = artNames(art), by = new Set(), all = new Set(); let n = 0; const mineHas = evidence(tk, x.title, art).title >= 0.85; if (!mineHas && an.some((a) => me.includes(a))) return { n: 0 };
-      sib.forEach((s, i) => { if (!s.on.some((p) => !an.includes(p.w))) return; const e = evidence(s.tk, x.title, art); if (e.title < 0.85) return; all.add(i); if (e.artist) { by.add(i); n += s.sure ? 4 : 1; } });
+      const art = x.art || x.artist, an = artNames(art), by = new Set(), all = new Set(); let n = 0; const mineHas = evidence(tk, x.title, art).title >= 0.85; if (!mineHas && an.some((a) => me.includes(a))) return { n: 0 }; if (song && work.length && trackNames(x.title, an).some((n) => work.some((p) => p.w === n))) return { n: 0 }; let w = 0, wa = 0;
+      sib.forEach((s, i) => { if (!raw && !s.on.some((p) => !an.includes(p.w) && !(song && p.work))) return; const e = evidence(s.tk, x.title, art); if (e.title < 0.85) return; all.add(i); const o = s.on.some((p) => work.includes(p)); if (o) w++; if (e.artist) { if (o) wa++; by.add(i); n += s.sure ? 4 : 1; } });
       if (n && !mineHas && e_long(x, an)) n += Math.min(6, (all.size - by.size) * 0.5); // 번역된 제목: 가수를 다른 글자로 적은 영상도 반 표
-      const r = Math.max(0, ...mine.map((p, k) => (an.includes(p.w) || !on[k].length || p.w.length < 2 ? 0 : on[k].filter((s) => all.has(sib.indexOf(s))).length / on[k].length))); const ko = mine.find((p) => /^[가-힣\d\s!?,.~]+$/.test(p.t) && /[가-힣]/.test(p.t) && !an.includes(p.w) && p.w.length > 1 && (() => { const l = sib.filter((s) => s.on.includes(p)); return l.length > 2 && l.filter((s) => all.has(sib.indexOf(s))).length / l.length >= 0.2; })()); return { x, by, n, r, s: by.size / (all.size || 1), ko: ko?.t || '' }; // ko: 영상에 적힌 한국어 제목
+      const r = Math.max(0, ...mine.map((p, k) => (an.includes(p.w) || !on[k].length || p.w.length < 2 ? 0 : on[k].filter((s) => all.has(sib.indexOf(s))).length / on[k].length))); const ko = !mineHas && mine.find((p) => !p.work && /^[가-힣\d\s!?,.~]+$/.test(p.t) && /[가-힣]/.test(p.t) && !an.includes(p.w) && p.w.length > 1 && (() => { const l = sib.filter((s) => s.on.includes(p)); return l.length > 2 && l.filter((s) => all.has(sib.indexOf(s))).length / l.length >= 0.2; })()); const S = [...by].map((i) => sib[i]).filter((v) => v.id), vid = (S.find((v) => an.some((a) => a.length > 1 && v.tk.chAll.includes(a))) || S[0])?.id; return { x, by, n, w, wa, r, s: by.size / (all.size || 1), // w: 곡명과 작품명이 같이 적힌 영상 수, wa: 가수까지 같이 적힌 영상 수
+        ko: ko ? ko.t : '', vid }; // ko: 영상에 적힌 한국어 제목
     }).filter((v) => v.n).sort((a, b) => b.n - a.n);
   }
 }

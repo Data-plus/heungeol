@@ -74,3 +74,31 @@ test('확실하지 않은 곡: 묻지 않기로 해 둔 사람에게는 커버�
 test('같은 노래가 다른 표기로 등록돼 있으면 후보에 한 번만 나온다', async () => {
   DB.push({ id: 6, trackName: '가로등', artistName: 'GAON BAND', duration: 200, syncedLyrics: lrc(A) }); try { let n = 0; await rig({ title: '가로등 (해솔) 커버', to: 20, on: { ask: (e) => { n = e.ask.picks.length; } } }); assert.equal(n, 2); } finally { DB.pop(); }
 });
+test('앞 영상에서 듣는 도중에 모음 영상으로 넘어가도 계속 듣는다', async () => {
+  await reader.init(); let now = 1e9, heard = 0, t0 = now; const pend = []; const e = new Engine({ store: new Store(null), reader, asr: null, settings: { lead: 0.8, askMode: 'new', precise: false }, lyrics: new Lyrics(fake), trackDuration: async () => 200, now: () => now, recognize: async () => { heard++; return { status: 'nomatch' }; }, capture: (sec) => new Promise((ok) => pend.push({ at: now, sec, ok })) });
+  let v = { videoId: 'a', title: '아무 말', channel: 'x', duration: 200 }; const run = async (sec) => { const end = now + sec * 1000; while (now < end) { if ((now - 1e9) % 1000 === 0) e.onState({ ...v, t: (now - t0) / 1000, ts: now, rate: 1 }); now += 50; for (const p of pend.splice(0)) { if (now < p.at + p.sec * 1000) pend.push(p); else p.ok({ videoId: v.videoId, pcm: Buffer.alloc(32000 * p.sec), t: (now - t0) / 1000 - p.sec }); } e.tick(); for (let k = 0; k < 6; k++) await new Promise((r) => setImmediate(r)); } };
+  await run(4); assert.equal(e.busy, true); v = { videoId: 'b', title: '[Playlist] 시험용 모음', channel: 'x', duration: 3000 }; t0 = now; heard = 0; await run(60); assert.ok(heard >= 3, String(heard));
+});
+test('곡 목록이 적힌 모음 영상: 소리를 못 알아들어도 곡이 바뀔 때마다 바로 가사를 띄운다', async () => {
+  const chapters = [{ start: 0, title: '나래 - 낡은 우산' }, { start: 100, title: '다온 - 모래 기차' }, { start: 200, title: '알 수 없는 것' }], on = {}; let lost = null;
+  const { e, L } = await rig({ title: '[Playlist] 시험기간에 들을 노래 모음', duration: 3000, chapters, to: 260, on: { tick: (e, t) => { const id = e.seg?.raw.lyricId; if (id) on[id] ??= t; if (e.view().lost) lost ??= t; } } });
+  assert.ok(on[1] < 5, '첫 곡 ' + on[1]); assert.ok(on[2] > 100 && on[2] < 112, '둘째 곡 ' + on[2]); assert.equal(L.filter((x) => x.ask).length, 0); assert.ok(lost > 225 && lost < 260, '제목 묻기 ' + lost); assert.ok(e.detail().lost.q.includes('알 수 없는'));
+});
+test('챕터가 나뉜 영상이라도 노래 목록이 아니면 제목으로 찾지도, 묻지도 않는다', async () => {
+  const chapters = [{ start: 0, title: '인트로' }, { start: 100, title: '모래 기차' }, { start: 200, title: '낡은 우산' }, { start: 300, title: '마무리' }]; let lost = null;
+  const { e, L } = await rig({ title: '2026 게이밍 마우스 비교 리뷰', duration: 1200, chapters, to: 290, on: { tick: (e, t) => { if (e.view().lost) lost ??= t; } } });
+  assert.equal(L.filter((x) => x.ask).length, 0); assert.equal(lost, null); assert.equal(e.seg, null);
+});
+test('노래 목록인지 알아본다', () => {
+  const { isSongList } = require('../app/title'), c = (...t) => t.map((title, i) => ({ start: i * 100, title }));
+  for (const [title, ch] of [['[Playlist] 시험기간에 들을 애니노래 모음 [j-pop]', c('A', 'B', 'C')], ['드라이브할 때 듣는 플리', c('A', 'B', 'C')], ['𝑷𝒍𝒂𝒚𝒍𝒊𝒔𝒕 새벽 감성', c('A', 'B', 'C')], ['새벽 3시의 온도', c('나래 - 낡은 우산', '다온 - 모래 기차', '가람 - 밤', '노을 - 길')], ['作業用BGM', c('A', 'B', 'C')]]) assert.ok(isSongList({ title, chapters: ch }), title);
+  for (const [title, ch] of [['2026 게이밍 마우스 비교 리뷰', c('인트로', '디자인', '성능', '결론')], ['엘든링 전 보스 공략', c('멀기트 - 1페이즈', '고드릭', '라단', '말레니아')], ['TOP 10 여행지', c('도쿄', '오사카', '교토', '나고야')], ['브이로그 모음', c('아침', '점심', '저녁')]]) assert.ok(!isSongList({ title, chapters: ch }), title);
+});
+test('앞 곡 질문에 답하지 않아도 다음 곡은 찾는다', async () => {
+  await reader.init(); let now = 1e9; const t0 = now, mk = (title, artist, conf, guess) => ({ id: title + artist, title, artist, duration: 90, conf, guess, lrc: lrc(['가나다', '라마바', '사아자']) });
+  const look = { lookup: async (q) => (/우산/.test(q) ? [mk('낡은 우산', '나래', 0.7, true), mk('낡은 우산', '노을', 0.7, true)] : [mk('모래 기차', '다온', 0.92)]), find: async () => [], songs: (l) => l.map((x) => [x]), findPlain: async () => null };
+  const e = new Engine({ store: new Store(null), reader, asr: null, settings: { lead: 0.8, askMode: 'new', precise: false }, lyrics: look, trackDuration: async () => 200, now: () => now, recognize: async () => ({ status: 'nomatch' }), capture: async (sec) => ({ videoId: 'p', pcm: Buffer.alloc(32000 * sec), t: (now - t0) / 1000 - sec }) });
+  const v = { videoId: 'p', title: '노래 모음', channel: 'x', duration: 3000, chapters: [{ start: 0, title: '어떤작품 OP - 낡은 우산' }, { start: 40, title: '어떤작품 ED - 모래 기차' }, { start: 200, title: '어떤작품 OP - 낡은 우산' }] }; let asked = null, got = null;
+  while (now < t0 + 80000) { if ((now - t0) % 1000 === 0) e.onState({ ...v, t: (now - t0) / 1000, ts: now, rate: 1 }); now += 50; e.tick(); for (let k = 0; k < 6; k++) await new Promise((r) => setImmediate(r)); if (e.ask) asked ??= (now - t0) / 1000; if (e.seg) got ??= (now - t0) / 1000; }
+  assert.ok(asked > 1 && asked < 40, '물어본 때 ' + asked); assert.ok(got > 39 && got < 45, '둘째 곡 ' + got);
+});

@@ -58,6 +58,13 @@ function isMedley({ title, duration, chapters }) {
   return (chapters || []).length >= 3 && duration > 480;
 }
 
+/** 챕터가 노래 목록인지. 길거나 챕터가 나뉜 영상이라고 다 노래 모음은 아니다(게임 공략, 리뷰, 강의) */
+const SONGS = /노래|음악|가요|팝송|명곡|[가-힣\d]\s?곡(?:\s|$)|메들리|플레이\s?리스트|주제가|플리|보컬로이드|발라드|애니송|play\s?list|medley|songs?\b|music|\b[jk]-?pop|\bost\b|\bbgm\b|歌|曲|メドレー|プレイリスト|アニソン|ボカロ/i;
+function isSongList({ title, chapters, music }) {
+  const C = (chapters || []).filter((c) => c.title); if (!C.length) return false; if (music || SONGS.test((title || '').normalize('NFKC'))) return true;
+  return C.length >= 4 && C.filter((c) => /\S\s+[-–—|/]\s+\S/.test(c.title)).length >= C.length * 0.7; // "가수 - 곡명"으로 적힌 목록
+}
+
 function sim(a, b) {
   let best = 0;
   for (const f of [norm, normLoose]) {
@@ -78,20 +85,23 @@ function sim(a, b) {
 // "부른 사람 - 곡명 (원곡 가수) Live cover. [가사]"처럼 순서가 제각각인 제목에서도 원곡을 찾기 위한 것
 const COVER = /커버|노래\s?방송|노방|부르는|歌枠|불러\s?(보았|봤|드)|라이브|歌ってみた|歌いました|弾き語り|\bcover(ed|s)?\b|\blive\b/i;
 const MUSIC = /가사|노래|싱어|발라드|뮤비|음원|직캠|노래방|원곡|독음|歌|曲|\blyrics?\b|\bm\/?v\b|\bfeat\b|\bost\b|\bsong\b|\bsing/i;
-const JUNK = new RegExp('^(' + ['가사', '가사집', '가사해석', '독음', '발음', '번역', '해석', '한글자막', '자막', '커버곡?', '라이브', '라이브클립', '노래방', '원곡', '원곡자', '뮤비', '뮤직비디오', '공식', '고음질', '음원', '직캠', '무대', '안무', '안무영상', '커버댄스', '댄스커버', '퍼포먼스', '풀버전', '불러보았다', '불러봤다', '불러봤습니다', '신곡', '듣기', '엔딩', '오프닝', '주제가',
-  'official', 'music', 'video', 'mv', 'm', 'v', 'lyrics?', 'synced', 'audio', 'visuali[sz]er', 'live', 'clip', 'ver', 'version', 'full', 'hd', 'hq', '4k', 'cover(ed)?', 'mr', 'inst', 'performance', 'choreography', 'female', 'male', '여자', '남자', '단체', '축가', '원키', '키', '라이브버전', '한국어', '한국어판', '우리말', '한글', '어쿠스틱', '무반주', '클립', '풀영상', '반응', '선공개', '셀프커버', '(korean|japanese|english|live|full|short|tv|acoustic|한국어|일본어)(ver|version|버전)', '쇼츠', '3d', 'acoustic', 'korean', 'kor', 'english', 'japanese', 'coverd', 'ver\\d', 'shorts?', 'self', 'busking', '歌いました', '新人vtuber', 'vtuber', '버튜버', '\\d{6,8}', 'dance', 'practice', 'special', 'color', 'coded', 'eng', 'sub', 'kor', 'rom', 'han', 'tj', 'ky', 'karaoke', 'teaser', 'remaster(ed)?', 'feat', 'ft', 'prod', 'by', 'l', 'i', 'op', 'ed', 'ost', 'of', 'the',
+const JUNK = new RegExp('^(' + ['가사', '가사집', '가사해석', '독음', '발음', '번역', '해석', '한글자막', '자막', '커버곡?', '라이브', '라이브클립', '노래방', '원곡', '원곡자', '뮤비', '뮤직비디오', '공식', '고음질', '음원', '직캠', '무대', '안무', '안무영상', '커버댄스', '댄스커버', '퍼포먼스', '풀버전', '불러보았다', '불러봤다', '불러봤습니다', '신곡', '듣기', '주제가',
+  'official', 'music', 'video', 'mv', 'm', 'v', 'lyrics?', 'synced', 'audio', 'visuali[sz]er', 'live', 'clip', 'ver', 'version', 'full', 'hd', 'hq', '4k', 'cover(ed)?', 'mr', 'inst', 'performance', 'choreography', 'female', 'male', '여자', '남자', '단체', '축가', '원키', '키', '라이브버전', '한국어', '한국어판', '우리말', '한글', '어쿠스틱', '무반주', '클립', '풀영상', '반응', '선공개', '셀프커버', '(op|ed|ost|오프닝|엔딩)\\d+', '\\d(기|쿨|화)', '삽입곡', '테마곡', '극장판', '(korean|japanese|english|live|full|short|tv|acoustic|한국어|일본어)(ver|version|버전)', '쇼츠', '3d', 'acoustic', 'korean', 'kor', 'english', 'japanese', 'coverd', 'ver\\d', 'shorts?', 'self', 'busking', '歌いました', '新人vtuber', 'vtuber', '버튜버', '\\d{6,8}', 'dance', 'practice', 'special', 'color', 'coded', 'eng', 'sub', 'kor', 'rom', 'han', 'tj', 'ky', 'karaoke', 'teaser', 'remaster(ed)?', 'feat', 'ft', 'prod', 'by', 'l', 'i', 'op', 'ed', 'ost', 'of', 'the',
   '歌詞', '歌詞付き', '歌ってみた', '公式', '字幕', 'フル'].join('|') + ')$', 'i');
 const SOFT = /^(i|l|of|the|by|dance|special|color|performance|practice|m|v|op|ed|eng|han|kor|sub|self|full|live|special)$/i, FEAT = /^(feat|ft|featuring|prod)$/i;
 const word = (s) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const BAR = /[ㅣ│┃︱┋┊∣❘❙❚丨]/g, CV = /^(cover(ed|s)?|커버곡?)$/i; // 세로줄로 쓰는 글자들(NFKC를 거치면 다른 글자가 되므로 먼저 바꾼다)
-const SPLIT = /(\s[-–—_l]\s|(?<![a-z]\s*)\sI\s|\sI\s(?!\s*[a-z])|[-–—_]\s|\s[-–—_]|[\/|｜~:：;()\[\]{}【】〔〕〈〉《》<>「」『』"“”‘’♪♬♡♥★☆✦・,]|(?<=^|\s)'|'(?=\s|$))/;
+const SPLIT = /(\s[-–—_l]\s|(?<![a-z]\s*)\sI\s|\sI\s(?!\s*[a-z])|[-–—_]\s|\s[-–—_]|[\/|｜~:：;()\[\]{}【】〔〕〈〉《》<>「」『』"“”‘’♪♬♡♥・,]|\s[★☆✦]|[★☆✦]\s|(?<=^|\s)'|'(?=\s|$))/;
+const WORK = /\S[\s\d](?:(?:op|ed|ost|삽입곡|주제가|테마곡)\s?\d*|(?:오프닝|엔딩)\s?\d+)\s*$|^극장판\s|\S\s극장판(?:\s|$)/i; /* '벚꽃 엔딩', 'Ed Sheeran'은 작품명이 아니다 */
+/** "에로망가 선생 OP1 - 혼잣말" → "에로망가 선생 OP1". 영상에 한국어로 적힌 작품명이 있으면 그대로 화면에 쓴다 */
+function workOf(title) { const b = (title || '').normalize('NFKC').split(SPLIT).map((x) => x?.trim()).filter((x) => x && /[\p{L}\p{N}]/u.test(x)); if (b.length < 2) return ''; const w = b.find((x) => WORK.test(x) && /[가-힣]/.test(x)); return w && w.length <= 40 && b.some((x) => x !== w && !WORK.test(x)) ? w : ''; }
 /** 제목 → {list: [{w 낱말, g 덩어리 번호, j 군더더기인지, s 부른 사람인지}], parts: [{t 덩어리 글자, w 붙여 쓴 것, s}]} */
 function tokens(raw, channel) {
   const out = [], parts = [], raws = new Map(); let g = 0; const say = (l) => l.map((x) => raws.get(x)).join(' ');
   const t = (raw || '').replace(BAR, '|').normalize('NFKC').replace(/#\S+/g, ' ')
     .replace(/\p{Extended_Pictographic}/gu, ' ').replace(/(?<=[\u30a0-\u30ff])[・･](?=[\u30a0-\u30ff])/g, ''), cover = COVER.test(t);
   const ch = (cleanChannel(channel) || '').split(/[\s()\[\]\/|,]+/).map(word).filter(Boolean), chAll = ch.join('');
-  const isCh = (w) => w.length > 1 && !!chAll && (w === chAll || ch.includes(w) || (chAll.includes(w) && (w.length > 3 || (w.length > 2 && /[^\x00-\x7f]/.test(w)))));
+const isCh = (w) => w.length > 1 && !!chAll && (w === chAll || ch.includes(w) || (chAll.includes(w) && (w.length > 3 || (w.length > 2 && /[^\x00-\x7f]/.test(w)))));
   // "커버 by 아무개" 뒤는 부른 사람. 괄호 안이면 괄호까지만
   const by = t.match(/(?:\bcover(?:ed)?|커버)\s*(?:by|:|-)\s*([^|\/\])】」]*)/i); let head = t;
   if (by) { const rest = t.slice(by.index + by[0].length); head = t.slice(0, by.index); if (/[\[(【「][^\])】」]*$/.test(head) || !head.split(/[^\p{L}\p{N}]+/u).some((x) => x && !JUNK.test(x))) head += ' ' + rest; }
@@ -109,7 +119,7 @@ function tokens(raw, channel) {
       ws.forEach((x, k) => out.push({ w: x, g, j: js[k], s: s[k] }));
       const hard = (k) => js[k] && !SOFT.test(ws[k]); let i0 = 0, i1 = ws.length; // 앞뒤에 붙은 군더더기("… Live cover")부터 떼고, 영어 곡명 안의 흔한 낱말("Dance Hall")은 살린다
       for (let k = ws.length, h = false; k-- > 0 && js[k]; ) { h ||= hard(k); if (h) i1 = k; } for (let k = 0, h = false; k < i1 && js[k]; k++) { h ||= hard(k); if (h) i0 = k + 1; }
-      const mid = ws.slice(i0, i1), latin = mid.length > 1 && mid.every((w, k) => /^[\x00-\u024f]+$/.test(w) && !hard(i0 + k)) && !js.slice(i0, i1).every(Boolean); const keep = ws.filter((_, k) => (!js[k] || (latin && k >= i0 && k < i1)) && !s[k]), who = ws.filter((_, k) => s[k]); const ob = /[(\[（【『「]$/.test(sep); if (keep.length) parts.push({ ob, t: say(keep), w: keep.join(''), g, s: false, q: /[「『“"'〈《<]$/.test(mark) }); if (who.length) parts.push({ t: say(who), w: who.join(''), g, s: true }); g++; sep = '';
+      const mid = ws.slice(i0, i1), latin = mid.length > 1 && mid.every((w, k) => /^[\x00-\u024f]+$/.test(w) && !hard(i0 + k)) && !js.slice(i0, i1).every(Boolean); const keep = ws.filter((_, k) => (!js[k] || (latin && k >= i0 && k < i1)) && !s[k]), who = ws.filter((_, k) => s[k]); const ob = /[(\[（【『「]$/.test(sep); if (keep.length) parts.push({ work: WORK.test(bits[i]), ob, t: say(keep), w: keep.join(''), g, s: false, q: /[「『“"'〈《<]$/.test(mark) }); if (who.length) parts.push({ t: say(who), w: who.join(''), g, s: true }); g++; sep = '';
     }
   }
   return { list: out, parts, ch, chAll, cover, music: cover || MUSIC.test(t), by: by ? word(by[1]) : '' };
@@ -165,4 +175,4 @@ function tidy(trackName, artistName, lyric = '', tk = null) {
   return word(t) ? t : raw;
 }
 const songKey = (title, artist) => `${norm(title) || normLoose(title)}|${norm(artist) || normLoose(artist)}`;
-module.exports = { tokens, tidy, korean, mains, hasArtist, artNames, trackNames, spanOf, word, evidence, queries, names, parseTitle, parseTimestamps, isMedley, sim, norm, songKey, cleanChannel };
+module.exports = { tokens, workOf, tidy, korean, mains, hasArtist, artNames, trackNames, spanOf, word, evidence, queries, names, parseTitle, parseTimestamps, isMedley, isSongList, sim, norm, songKey, cleanChannel };

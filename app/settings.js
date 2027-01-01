@@ -41,21 +41,21 @@ function head() {
 }
 /* 묻는 상자: 이 노래 맞나요 / 이 중에 있나요(세 곡) / 제목을 적어 주세요 */
 function ask() {
-  const a = $('askbox'), q = d.ask, L = d.lost, kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [q.title, q.sub, q.artist, q.picks, kn('yes'), kn('no')] : L ? ['lost', d.video?.title] : null); if (a.dataset.k === k) return;
-  a.dataset.k = k; a.hidden = !q && !L; a.className = q?.picks ? 'list' : !q && L ? (L.soft ? 'list soft' : 'list') : ''; if (a.hidden) return; const line = (x) => [x.sub, x.artist].filter(Boolean).join('  /  '), t = mk('div'), btn = (x, key, f) => { const b = on(mk('button', '', x), f); if (kn(key)) b.append(mk('kbd', '', kn(key))); return b; }, g = mk('p', 'ab');
+  const a = $('askbox'), q = d.ask, L = d.lost, kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [q.title, q.sub, q.artist, q.picks?.map((x) => [x.title, x.artist]), kn('yes'), kn('no')] : L ? ['lost', d.video?.title, L.q] : null); if (a.dataset.k === k) { if (q?.picks && a.deck) drawDeck(a.deck, q.picks, a.pick); return; }
+  a.dataset.k = k; a.hidden = !q && !L; a.className = q?.picks ? 'list soft' : !q && L ? (L.soft ? 'list soft' : 'list') : ''; if (a.hidden) return; const line = (x) => [x.sub, x.artist].filter(Boolean).join('  /  '), t = mk('div'), btn = (x, key, f) => { const b = on(mk('button', '', x), f); if (kn(key)) b.append(mk('kbd', '', kn(key))); return b; }, g = mk('p', 'ab');
   if (q?.picks) {
-    t.append(mk('b', '', '이 중에 있나요?')); const l = mk('div', 'pk'); q.picks.forEach((x, i) => l.append(song1(x.title, line(x), () => call('pick', i).then(refresh), i + 1))); g.append(btn('없어요', 'no', () => call('none').then(refresh)), mk('span', 'tip', `게임 중에는 Ctrl + Alt + 1${q.picks.length > 1 ? '~' + q.picks.length : ''}`)); return a.replaceChildren(t, l, g);
+    t.append(mk('b', '', '이 중에 있나요?')); const l = a.deck = mk('div'); a.pick = (i) => { choose(l, i); setTimeout(() => call('pick', i).then(refresh), calm.matches ? 0 : 420); }; drawDeck(l, q.picks, a.pick); g.append(btn('없어요', 'no', () => call('none').then(refresh)), mk('span', 'tip', `게임 중에는 Ctrl + Alt + 1${q.picks.length > 1 ? '~' + q.picks.length : ''}`)); return a.replaceChildren(t, l, g);
   }
   if (q) { t.append(mk('span', '', '이 노래 맞나요?'), mk('b', '', q.title), mk('span', '', line(q))); g.append(btn('맞아요', 'yes', () => act('yes')), btn('아니에요', 'no', () => act('no'))); return a.replaceChildren(t, g); }
   t.append(mk('b', '', L.soft ? '노래가 나오고 있나요?' : '어떤 노래인지 못 찾았어요'), mk('span', '', '제목이나 가수를 적으면 바로 찾아 드려요. 번역된 제목도 됩니다.'));
   const f = mk('form'), i = mk('input'), l = mk('div', 'pk'); i.type = 'text'; i.value = L.q; i.id = 'lostq'; i.placeholder = '예) 나라는 것 미세스 그린애플'; i.setAttribute('aria-label', '노래 제목이나 가수'); f.append(i, mk('button', '', '찾기'));
   f.onsubmit = async (e) => { e.preventDefault(); const w = i.value.trim(); if (!w) return; g.replaceChildren(); l.replaceChildren(mk('span', '', '찾는 중')); let r = null; try { r = await call('songs', w); } catch {}
     if (!r) return l.replaceChildren(mk('span', '', '찾지 못했습니다. 인터넷 연결을 살펴보고 다시 해보세요.'));
-    l.replaceChildren(...(r.length ? r.map((x) => song1(x.main || x.title, [x.sub, x.artist, x.plain ? '가사만 있음' : ''].filter(Boolean).join('  /  '), () => call('chooseId', x.id).then(refresh))) : [mk('span', '', '맞는 노래가 없습니다. 가수 이름을 같이 적거나 원어 제목으로 적어 보세요.')]));
+    l.className = r.length ? '' : 'pk'; delete l.dataset.deck; const P = r.map((x) => ({ title: x.main || x.title, sub: x.sub, artist: x.artist + (x.plain ? ' (싱크 없음)' : '') })), take = (i) => { choose(l, i); setTimeout(() => call('chooseId', r[i].id).then(refresh), calm.matches ? 0 : 420); };
+    if (r.length) { drawDeck(l, P, take); r.forEach((x, i) => call('pic', x).then((d) => { if (d && l.isConnected && l.dataset.deck) { P[i].pic = d; drawDeck(l, P, take); } }, () => {})); } else l.replaceChildren(...([mk('span', '', '맞는 노래가 없습니다. 가수 이름을 같이 적거나 원어 제목으로 적어 보세요.')]));
     g.replaceChildren(btn('네이버에서 가사 찾기', '', () => call('webq', w))); if (d.asr.on) g.append(btn('들리는 대로 받아쓰기', '', () => call('scribe').then(refresh))); };
   a.replaceChildren(t, f, l, g);
 }
-const song1 = (title, sub, f, n) => { const b = on(mk('button'), f), t = mk('span'); t.append(mk('strong', '', title), mk('small', '', sub)); if (n) b.append(mk('i', '', String(n))); b.append(t); return b; };
 /* 제목 적기 단축키를 눌렀을 때: 묻는 상자가 떠 있으면 거기, 아니면 가사 탭의 찾기 칸 */
 function typeTitle() { const i = $('lostq'); if (i && !$('askbox').hidden) { i.focus(); i.select(); } else { tab('song'); $('q').focus(); $('q').select(); } }
 /* 위쪽 띠: 연결 상태, 가사 숨김, 새 버전 */
@@ -80,9 +80,9 @@ function tips() { /* 게임 중에 쓸 만한 단축키 몇 개 */
 }
 function chapters(ch, ci) {
   const box = $('chap'), k = JSON.stringify(ch); if (k !== chKey) { chKey = k; box.dataset.ci = ''; box.replaceChildren(...ch.map((c) => { const li = mk('li'); li.append(mk('time', '', mmss(c.start)), mk('span', '', c.title || '제목 없음')); return li; })); }
-  if (box.dataset.ci === String(ci)) return; box.dataset.ci = ci;
-  [...box.children].forEach((li, i) => { li.className = i === ci ? 'cur' : i < ci ? 'past' : ''; const e = li.querySelector('em'); if (i === ci) { if (!e) li.append(mk('em', '', '지금')); li.setAttribute('aria-current', 'true'); } else { e?.remove(); li.removeAttribute('aria-current'); } });
-  const cur = box.children[ci]; if (cur && !box.matches(':hover')) box.scrollTo({ top: cur.offsetTop - box.offsetTop - box.clientHeight * 0.3, behavior: calm.matches ? 'auto' : 'smooth' });
+  const at = ci + '|' + box.clientHeight; if (box.dataset.ci !== String(ci)) { box.dataset.ci = ci;
+  [...box.children].forEach((li, i) => { li.className = i === ci ? 'cur' : i < ci ? 'past' : ''; const e = li.querySelector('em'); if (i === ci) { if (!e) li.append(mk('em', '', '지금')); li.setAttribute('aria-current', 'true'); } else { e?.remove(); li.removeAttribute('aria-current'); } }); }
+  const cur = box.children[ci]; if (cur && box.dataset.at !== at && box.clientHeight && !box.matches(':hover')) /* 카드가 뜨고 져서 목록 높이가 바뀌었을 때도 지금 곡을 보여 준다 */ { box.dataset.at = at; box.scrollTo({ top: box.scrollTop + cur.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.3, behavior: calm.matches ? 'auto' : 'smooth' }); }
 }
 function lines() {
   const box = $('lines'), s = d.song, k = JSON.stringify([s?.lyricId, d.lines.map((l) => l.ko), !!d.video, s?.auto?.text, d.asr.state, d.asr.pct, d.asr.on]); box.hidden = !s || document.body.classList.contains('guide');

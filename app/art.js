@@ -21,4 +21,12 @@ async function loadArt(url) {
   const img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); if (img.isEmpty()) return null;
   const o = { url, data: 'data:image/jpeg;base64,' + img.resize({ width: 500, height: 500 }).toJPEG(86).toString('base64'), colors: mainColor(img) }; cache.set(url, o); if (cache.size > 40) cache.delete(cache.keys().next().value); return o;
 }
-module.exports = { loadArt, fromHex, palette };
+// 후보 카드에 쓸 작은 정사각형 그림. 앨범 그림이 없으면 유튜브 썸네일 가운데를 잘라 쓴다
+const thumbs = new Map();
+async function loadThumb(url) {
+  if (thumbs.has(url)) return thumbs.get(url); if (!/(^|\.)(mzstatic\.com|shazam\.com|ytimg\.com)$/.test(new URL(url).hostname)) return null;
+  const r = await fetch(url.replace(/\/\d+x\d+(bb|cc)/, '/300x300$1'), { signal: AbortSignal.timeout(6000) }); if (!r.ok) return null; let img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); if (img.isEmpty()) return null;
+  const { width: w, height: h } = img.getSize(), s = Math.min(w, h); if (w !== h) img = img.crop({ x: (w - s) >> 1, y: (h - s) >> 1, width: s, height: s });
+  const d = 'data:image/jpeg;base64,' + img.resize({ width: 264, height: 264, quality: 'best' }).toJPEG(84).toString('base64'); thumbs.set(url, d); if (thumbs.size > 60) thumbs.delete(thumbs.keys().next().value); return d;
+}
+module.exports = { loadArt, loadThumb, fromHex, palette };

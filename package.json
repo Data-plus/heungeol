@@ -1,7 +1,7 @@
 {
   "name": "heungeol",
   "productName": "흥얼",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "유튜브에서 나오는 노래의 가사(일본어는 한글 독음)를 게임 화면 위에 띄우는 오버레이",
   "main": "app/main.js",
   "private": true,
@@ -60,5 +60,5 @@
     "type": "git",
     "url": "git+https://github.com/Data-plus/heungeol.git"
   },
-  "notes": "커버곡을 훨씬 빨리 찾습니다. 번역된 제목도 알아봅니다. 확실하지 않으면 후보를 보여 주고, 못 찾으면 제목을 물어봅니다."
+  "notes": "모음 영상에서 뒷곡을 찾지 않던 문제를 고쳤습니다. 커버곡을 훨씬 빨리 찾고, 확실하지 않으면 앨범 그림 카드로 후보를 보여 줍니다."
 }
