@@ -1,4 +1,4 @@
-const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0;
+const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0;
 const SAMPLE = { i: 'm', prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
 const keyName = (k) => (k || '').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓');
 function info(box, s, q) {
@@ -12,7 +12,12 @@ function layout() {
   const th = t.offsetHeight, tw = t.offsetWidth, line = bh || cfg.size * 3, base = bh ? top : P + Math.max(0, H - line - 2 * P) * y; t.style.left = P + Math.max(0, W - tw - 2 * P) * x + 'px'; t.style.top = (base - th - 12 >= 0 ? base - th - 12 : Math.min(H - th - 4, base + line + 12)) + 'px';
   if (moving) { const d = $('done'), dh = d.offsetHeight; d.style.left = Math.max(P, Math.min(W - d.offsetWidth - P, b.offsetLeft + bw / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = (top - dh - 18 >= 4 ? top - dh - 18 : top + bh + 18) + 'px'; }
 }
-function draw() { paint(); layout(); }
+function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰 스르르 늘고 준다. 도중에 다시 그려도(글꼴·커버 도착) 이어진다 */
+  const b = $('ly'), id = b.at, was = b.firstChild && id ? b.getBoundingClientRect() : null, T = performance.now(); size?.a.cancel(); paint(); layout(); if (!b.firstChild || !b.at || calm.matches) return void (size = null);
+  const from = b.at !== id ? was && { l: was.left, w: was.width, t: T } : size && T - size.t < MOVE ? size : null; size = null; if (!from) return;
+  const now = b.getBoundingClientRect(); if (Math.abs(now.width - from.w) < 1) return;
+  size = { ...from, a: b.animate([{ left: from.l + 'px', width: from.w + 'px' }, { left: now.left + 'px', width: now.width + 'px' }], { duration: MOVE, easing: EASE }) }; size.a.currentTime = T - from.t;
+}
 function paint() {
   const showCard = v.card && v.song && !v.ask && !v.note, k = JSON.stringify([v.ask, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no]);
   if (k !== lastTop) {

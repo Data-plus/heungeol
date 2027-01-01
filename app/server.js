@@ -33,6 +33,9 @@ class Link extends EventEmitter {
   }
   send(m) { if (this.sock?.readyState === 1) this.sock.send(JSON.stringify(m)); }
   status(o) { const s = JSON.stringify({ type: 'status', ...o }); if (s === this.lastStatus) return; this.lastStatus = s; if (this.sock?.readyState === 1) this.sock.send(s); }
-  close() { this.wss.close(); }
+  close() { /* 붙어 있던 확장까지 끊어야 포트가 바로 풀린다. 확장은 곧 다시 붙는다 */
+    for (const w of this.wait.values()) { clearTimeout(w.timer); w.ok(null); } this.wait.clear();
+    return new Promise((ok) => { const t = setTimeout(ok, 1500); this.wss.close(() => { clearTimeout(t); ok(); }); for (const c of this.wss.clients) c.terminate(); });
+  }
 }
 module.exports = { Link, PORT, EXT_ID };

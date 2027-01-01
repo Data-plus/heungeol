@@ -35,5 +35,7 @@
 .t-card .cv{flex:none;width:calc(var(--s)*3);height:calc(var(--s)*3);border-radius:calc(var(--s)*.26);object-fit:cover;background:linear-gradient(150deg,var(--al),var(--a) 45%,var(--ad))}
 .t-card .cv:not([src]){content:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}.t-card .rows{min-width:0}.t-card .row{font-weight:720}.t-card .ln{padding:0}.t-card .prev,.t-card .next{opacity:.55;font-size:calc(var(--s)*.56)}
 .t-card .b{color:rgba(255,255,255,.62)}.t-card .prev .b,.t-card .next .b{color:#fff}.t-card .f{color:#fff}.t-card small{-webkit-text-stroke:0;opacity:.7;font-weight:500}
+/* 폭이 늘고 주는 동안 글자가 바탕 밖으로 비치지 않게 */
+.t-card,.back{overflow:clip}
 .rows{display:contents}.t-card .rows{display:block}
 .back:not(.t-card){background:rgba(12,10,24,var(--bg,0));border-radius:calc(var(--s0)*.4);padding:calc(var(--s0)*.3) calc(var(--s0)*.8)}

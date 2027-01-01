@@ -10,7 +10,7 @@ class Store {
     }
   }
   // 1.0에서 "가사 없음"으로 굳어 버린 구간은 지워서 다시 찾게 한다
-  migrate() { delete this.data.shift; for (const v of Object.values(this.data.videos)) v.segments = v.segments.filter((s) => s.lyricId); }
+  migrate() { delete this.data.shift; for (const v of Object.values(this.data.videos)) v.segments = v.segments.filter((s) => s.lyricId && !(s.source === 'title' && !s.ear && !s.ch && s.from > 5)); } /* 뒤쪽 조건: 1.2.1이 챕터 이름만 보고 잘게 쪼개 저장한 구간. 지워야 싱크를 새로 맞춘다 */
   save() { if (!this.file) return; clearTimeout(this._t); this._t = setTimeout(() => this.flush(), 800); }
   flush() {
     if (!this.file) return; clearTimeout(this._t);

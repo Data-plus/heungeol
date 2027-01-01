@@ -115,9 +115,7 @@ class Engine extends EventEmitter {
     const rate = []; f.lines.forEach((x, i) => { if (x.end) rate.push((x.end - x.t) / Math.max(2, morae(ls[i].kana).length)); }); rate.sort((a, b) => a - b);
     this.seg.pace = Math.max(0.1, Math.min(0.4, rate.length > 2 ? rate[rate.length >> 1] : 0.2)); this.seg.exact = f.lines.filter((x) => x.ok).length; this.seg.sung = ls.filter((l) => l.text).length;
     this.seg.lines = ls.map((l, i) => ({ t: Math.round(f.lines[i].t * 100) / 100, end: f.lines[i].end, kf: f.lines[i].kf, n: morae(l.kana || '').length, orig: l.text, ko: l.text && ja ? fix[l.text] || this.reader.read(l.text) : l.text, fixed: !!fix[l.text] }));
-    // 화면 폭의 기준이 될 줄: 가장 긴 줄. 다만 혼자만 유난히 길면(평소 긴 줄의 1.1배 초과) 그 줄은 글자를 줄여서 맞춘다
-    const len = (x) => [...x].reduce((a, c) => a + (c === ' ' ? 0.3 : c < '\u0250' ? 0.56 : 1), 0), by = this.seg.lines.map((l) => [len(l.ko), l.ko]).filter((x) => x[0]).sort((a, b) => a[0] - b[0]);
-    const lim = by.length ? by[Math.floor((by.length - 1) * 0.9)][0] * 1.1 : 0; this.seg.wide = by.filter((x) => x[0] <= lim).pop()?.[1] || '';
+    this.seg.wides = widths(this.seg.lines.map((l) => (l.orig ? l.ko : '')));
     this.seg.dual = this.seg.lines.some((l) => l.orig && l.orig !== l.ko); this.last = '';
   }
   // ── 시각 없는 가사를 소리에 맞추기 ──
@@ -500,7 +498,7 @@ class Engine extends EventEmitter {
       if (i === L.length - 1 && x - (L[i].end ?? L[i].t) > 10) return v;
       const at = (k, sing) => (L[k] ? { k, ko: L[k].ko, orig: L[k].orig === L[k].ko ? '' : L[k].orig, ...(sing ? { dur: dur(k), kf: L[k].kf } : {}) } : null);
       const blank = i < 0 || !L[i].orig, n = next(i + 1); let p = i - 1; while (L[p] && !L[p].orig) p--;
-      v.lines = { i, prev: blank ? null : at(p, true), cur: blank ? null : at(i, true), next: at(n), next2: at(next(n + 1)) }; v.jump = this.epoch; v.wide = this.seg.wide; v.dual = this.seg.dual;
+      v.lines = { i, prev: blank ? null : at(p, true), cur: blank ? null : at(i, true), next: at(n), next2: at(next(n + 1)) }; v.jump = this.epoch; v.wide = this.seg.wides[i]; v.dual = this.seg.dual;
       if (blank && L[n]) v.lines.count = Math.ceil(L[n].t - x);
     } else if (!this.seg && !this.ask && s && !s.paused && !s.ad) v.listening = true;
     return v;
@@ -515,10 +513,27 @@ class Engine extends EventEmitter {
   }
 }
 const pickName = (n) => ({ main: n.main, sub: n.sub, artist: n.artist, anime: n.anime });
+/**
+ * 줄마다 가사 창 폭의 기준이 될 [글자, 배율]. 길이가 비슷한 줄끼리 묶어서 같은 폭을 쓰므로
+ * 줄마다 들쭉날쭉하지 않고, 긴 줄 하나 때문에 곡 내내 길지도 않다.
+ * 빈 공간이 적을수록, 폭이 덜 바뀔수록 좋은 나누기를 고른다(짧은 묶음에는 벌점).
+ */
+function widths(all) {
+  const len = (x) => [...x].reduce((a, c) => a + (c === ' ' ? 0.3 : c < '\u0250' ? 0.56 : 1), 0), at = all.map((t, i) => (t ? i : -1)).filter((i) => i >= 0), tx = at.map((i) => all[i]), n = tx.length; if (!n) return all.map(() => null);
+  const L = tx.map(len), p = [...L].sort((a, b) => a - b)[Math.floor(n * 0.75)] || 0; /* 평소보다 긴 줄은 글자를 살짝(많아야 20%) 줄여 넣는다 */
+  const k = L.map((l) => (l > p ? Math.max(p / l, l > p * 1.25 ? 0.8 : 0.9) : 1)), need = L.map((l, i) => [[i, k[i]], [i - 1, k[i - 1] * 0.66], [i + 1, k[i + 1] * 0.66]].filter(([j]) => j >= 0 && j < n).map(([j, f]) => [Math.max(7, L[j] * f), tx[j], f]).sort((x, y) => y[0] - x[0])[0]);
+  const cost = Array(n + 1).fill(Infinity), from = Array(n + 1).fill(0), top = Array(n + 1).fill(null); cost[0] = 0;
+  for (let j = 1; j <= n; j++) for (let i = j, m = null, sum = 0; i >= 1; i--) {
+    const d = need[i - 1]; if (!m || d[0] > m[0]) m = d; sum += d[0]; const c = cost[i - 1] + m[0] * (j - i + 1) - sum + (i > 1 ? 6 + 0.3 * Math.abs(m[0] - top[i - 1][0]) : 0) + (j - i < 2 && j < n ? 5 : 0);
+    if (c < cost[j]) { cost[j] = c; from[j] = i - 1; top[j] = m; }
+  }
+  const w = Array(n); for (let j = n; j > 0; j = from[j]) for (let i = from[j]; i < j; i++) w[i] = [top[j][1], Math.round(top[j][2] * 1000) / 1000];
+  let q = n - 1; const out = Array(all.length); for (let i = all.length - 1; i >= 0; i--) { if (at[q - 1] >= i) q--; out[i] = w[q]; } return out; /* 쉬는 구간은 다음에 나올 줄의 폭을 미리 쓴다 */
+}
 // 받아쓴 조각을 부르기 좋은 길이의 줄로 묶는다
 function heardLines(h) {
   const o = []; for (const c of h) { const p = o[o.length - 1]; if (p && c.t0 - p.end < 0.7 && p.text.length + c.text.length <= 22) { p.text += c.text; p.end = c.t1; } else o.push({ t: c.t0, end: c.t1, text: c.text }); } return o;
 }
 const t_expired = (a, t) => { const d = a.c.adur || (a.c.source === 'chapter' && a.c.list[0]?.duration); return d && t > a.c.offset + d + 2; };
 const sameText = (a, b) => { const f = (x) => new Set(parseLrc(x).map((l) => l.text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()).filter((x) => x.length > 2)), x = f(a), y = f(b); let n = 0; for (const k of x) if (y.has(k)) n++; return n >= Math.min(x.size, y.size) * 0.5 && n > 2; };
-module.exports = { Engine, SAMPLE_SEC };
+module.exports = { Engine, SAMPLE_SEC, widths };

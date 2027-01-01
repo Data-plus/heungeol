@@ -13,7 +13,7 @@ function backdrop(data) {
 hum.on('art', (x) => { artUrl = x.url; artData = x.data; setColors(ROOT, x.colors); for (const k of ['bg1', 'ink']) if (x.colors[k]) ROOT.style.setProperty('--' + k, x.colors[k]); keep('colors', JSON.stringify(x.colors)); backdrop(x.data); if (x.data) $('cov').src = x.data; else $('cov').removeAttribute('src'); themeKey = pvKey = ''; if (d) { themes(); idle(); } });
 
 function setup() {
-  const s = $('setup'), need = !d.linked || d.extOld || guide; $('now').hidden = $('lines').hidden = need; s.hidden = !need; document.body.classList.toggle('guide', need);
+  const s = $('setup'), need = (!d.linked && !d.soon) || d.extOld || guide; $('now').hidden = $('lines').hidden = need; s.hidden = !need; document.body.classList.toggle('guide', need);
   const k = JSON.stringify([need, d.linked, d.extOld, d.seen, d.portFail]); if (!need || s.dataset.k === k) return; s.dataset.k = k; s.replaceChildren();
   s.append(mk('h1', '', d.portFail ? '흥얼이 이미 켜져 있거나, 다른 프로그램이 연결 통로를 쓰고 있어요' : d.extOld ? '확장을 새 버전으로 바꿔 주세요' : d.linked ? '브라우저와 연결돼 있어요' : d.seen ? '브라우저를 기다리고 있어요' : '브라우저에 확장만 넣으면 끝나요'));
   s.append(mk('p', 'say', d.seen && !d.linked && !d.extOld ? '브라우저를 켜고 유튜브를 열면 자동으로 이어집니다. 이미 열려 있다면 그 탭을 새로고침하세요. 확장을 지웠다면 아래 순서로 다시 넣으면 됩니다.' : d.linked && !d.extOld ? '다른 브라우저에도 넣으려면 같은 순서로 하면 됩니다.' : '한 번만 해 두면 됩니다. 1분쯤 걸려요.'));
@@ -34,7 +34,7 @@ function head() {
 }
 /* 위쪽 띠: 연결 상태, 가사 숨김, 새 버전 */
 function bar() {
-  const l = $('link'); l.classList.toggle('on', d.linked && !d.extOld); $('linkt').textContent = d.portFail ? '연결 통로를 쓸 수 없어요' : d.extOld ? '확장을 바꿔야 해요' : d.linked ? '브라우저 연결됨' : '브라우저 기다리는 중'; $('hid').hidden = !d.hidden;
+  const l = $('link'); l.classList.toggle('on', d.linked && !d.extOld); $('linkt').textContent = d.portFail ? '연결 통로를 쓸 수 없어요' : d.extOld ? '확장을 바꿔야 해요' : d.linked ? '브라우저 연결됨' : d.soon ? '브라우저와 연결하는 중' : '브라우저 기다리는 중'; $('hid').hidden = !d.hidden;
 }
 const PV = { i: 'p', prev: { ko: '호시가 미치오 테라시테루' }, cur: { ko: '키미토 우타우 코노 요루와', orig: '君と歌うこの夜は', dur: 3.4 }, next: { ko: '마도오 아케테 카제노 나카' }, next2: { ko: '아시타노 코토와 와스레요오' } };
 /* 노래가 없을 때 왼쪽: 지금 고른 모양 미리보기, 또는 영상에 적힌 곡 목록 */
