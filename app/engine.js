@@ -111,6 +111,9 @@ class Engine extends EventEmitter {
     const rate = []; f.lines.forEach((x, i) => { if (x.end) rate.push((x.end - x.t) / Math.max(2, morae(ls[i].kana).length)); }); rate.sort((a, b) => a - b);
     this.seg.pace = Math.max(0.1, Math.min(0.4, rate.length > 2 ? rate[rate.length >> 1] : 0.2)); this.seg.exact = f.lines.filter((x) => x.ok).length; this.seg.sung = ls.filter((l) => l.text).length;
     this.seg.lines = ls.map((l, i) => ({ t: Math.round(f.lines[i].t * 100) / 100, end: f.lines[i].end, kf: f.lines[i].kf, n: morae(l.kana || '').length, orig: l.text, ko: l.text && ja ? fix[l.text] || this.reader.read(l.text) : l.text, fixed: !!fix[l.text] }));
+    // 화면 폭의 기준이 될 줄: 가장 긴 줄. 다만 혼자만 유난히 길면(평소 긴 줄의 1.1배 초과) 그 줄은 글자를 줄여서 맞춘다
+    const len = (x) => [...x].reduce((a, c) => a + (c === ' ' ? 0.3 : c < '\u0250' ? 0.56 : 1), 0), by = this.seg.lines.map((l) => [len(l.ko), l.ko]).filter((x) => x[0]).sort((a, b) => a[0] - b[0]);
+    const lim = by.length ? by[Math.floor((by.length - 1) * 0.9)][0] * 1.1 : 0; this.seg.wide = by.filter((x) => x[0] <= lim).pop()?.[1] || '';
     this.last = '';
   }
   // ── 시각 없는 가사를 소리에 맞추기 ──
@@ -445,7 +448,7 @@ class Engine extends EventEmitter {
       const dur = (k) => { const l = L[k], nt = L[next(k + 1)]?.t ?? l.t + 9; return Math.round(Math.max(0.4, l.end ? Math.min(l.end - l.t, nt - l.t + 0.2) : Math.min(nt - l.t - 0.1, l.n * this.seg.pace + 0.25)) * 100) / 100; };
       const at = (k, sing) => (L[k] ? { ko: L[k].ko, orig: L[k].orig === L[k].ko ? '' : L[k].orig, ...(sing ? { dur: dur(k), kf: L[k].kf } : {}) } : null);
       const blank = i < 0 || !L[i].orig, n = next(i + 1); let p = i - 1; while (L[p] && !L[p].orig) p--;
-      v.lines = { i, prev: blank ? null : at(p, true), cur: blank ? null : at(i, true), next: at(n), next2: at(next(n + 1)) }; v.jump = this.epoch;
+      v.lines = { i, prev: blank ? null : at(p, true), cur: blank ? null : at(i, true), next: at(n), next2: at(next(n + 1)) }; v.jump = this.epoch; v.wide = this.seg.wide;
       if (blank && L[n]) v.lines.count = Math.ceil(L[n].t - x);
     } else if (!this.seg && !this.ask && s && !s.paused && !s.ad) v.listening = true;
     return v;

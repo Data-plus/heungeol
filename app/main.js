@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, screen, ipcMain, shell, clipboard, nativeImage } = require('electron');
 const fs = require('fs'), path = require('path');
 const { Engine } = require('./engine'), { Store } = require('./store'), { Reader } = require('./reading');
-const { Names } = require('./names'), { Asr } = require('./asr'), { loadArt, fromHex } = require('./art');
+const { Names } = require('./names'), { Asr } = require('./asr'), { loadArt, fromHex } = require('./art'), { Updater, REPO } = require('./update');
 const { Lyrics, appleDuration } = require('./lyrics'), shazam = require('./shazam'), { Link } = require('./server');
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -23,7 +23,7 @@ let cfg = structuredClone(DEF);
 try { const j = JSON.parse(fs.readFileSync(SFILE, 'utf8')); if (!(j.ver >= 2)) { delete j.lead; delete j.autoSync; } j.ver = 2; cfg = { ...cfg, ...j, keys: { ...cfg.keys, ...j.keys } }; } catch {}
 let sT; const saveCfg = () => { clearTimeout(sT); sT = setTimeout(() => { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(SFILE, JSON.stringify(cfg, null, 2)); }, 400); };
 
-let overlay, win, tray, engine, link, reader, hidden = false, linked = false, extVer = null, names, asr, want = null, artNow = { url: null, data: null, colors: fromHex(DEF.color) }, portFail = false, badKeys = [], view = {};
+let overlay, win, tray, engine, link, reader, hidden = false, linked = false, extVer = null, names, asr, upd = null, want = null, artNow = { url: null, data: null, colors: fromHex(DEF.color) }, portFail = false, badKeys = [], view = {};
 const store = new Store(path.join(DIR, 'learned.json'));
 const logs = []; const log = (m) => { logs.push(`${new Date().toLocaleTimeString()} ${m}`); if (logs.length > 200) logs.shift(); if (process.env.HEUNGEOL_LOG) console.log(m); };
 
@@ -87,13 +87,18 @@ function needList() { // 가사를 못 구한 곡 (들은 영상 기록에서)
   return [...m.values()].reverse();
 }
 function detail() {
-  return { ...engine.detail(), need: needList().slice(0, 12).map((s) => ({ id: s.lyricId, main: s.nm?.main || s.title, title: s.st || s.title, artist: s.nm?.artist || s.artist })), asr: { on: engine.autoOn, state: asr.state, pct: asr.pct, downloaded: asr.downloaded }, extOld: linked && extVer !== EXT_VER, seen: cfg.seen, version: app.getVersion(), linked, portFail, hidden, cfg, browsers: browsers().map(({ id, name }) => ({ id, name })), moving, screenSize: disp().bounds, badKeys, words: store.data.words, log: logs.slice(-30),
+  return { ...engine.detail(), need: needList().slice(0, 12).map((s) => ({ id: s.lyricId, main: s.nm?.main || s.title, title: s.st || s.title, artist: s.nm?.artist || s.artist })), asr: { on: engine.autoOn, state: asr.state, pct: asr.pct, downloaded: asr.downloaded }, extOld: linked && extVer !== EXT_VER, seen: cfg.seen, version: app.getVersion(), linked, portFail, hidden, upd: upd && { state: upd.state, version: upd.info?.version, notes: upd.info?.notes || '' }, cfg, browsers: browsers().map(({ id, name }) => ({ id, name })), moving, screenSize: disp().bounds, badKeys, words: store.data.words, log: logs.slice(-30),
     keyNames: Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, v[0]])), displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, name: `${i + 1}번 (${d.bounds.width}×${d.bounds.height})`, primary: d.id === screen.getPrimaryDisplay().id })) };
 }
 let found; function browsers() { // 설치된 크로미엄 계열 브라우저
   return (found ??= [['whale', '웨일', 'Naver/Naver Whale/Application/whale.exe'], ['chrome', '크롬', 'Google/Chrome/Application/chrome.exe'], ['edge', '엣지', 'Microsoft/Edge/Application/msedge.exe'], ['brave', '브레이브', 'BraveSoftware/Brave-Browser/Application/brave.exe']].map(([id, name, rel]) => ({ id, name, exe: [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean).map((d) => path.join(d, rel)).find((f) => fs.existsSync(f)) })).filter((b) => b.exe));
 }
+async function update() { // 받아서 바꾸고 다시 켠다
+  if (!upd) return; if (upd.state === 'installer') return shell.openExternal(`https://github.com/${REPO}/releases/latest`);
+  if (upd.state !== 'ready') return upd.check(); if (await upd.apply()) { store.flush(); app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.quit(); } else log('업데이트: ' + upd.error);
+}
 const calls = {
+  update,
   detail, set: change, move: () => moveMode(!moving), moveDone: () => moving && moveMode(false), moveTo, setAdj: (v) => engine.setAdj(+v), nudge: (v) => engine.nudge(+v), adjAll: () => { const a = engine.adj(); change({ lead: Math.max(0, Math.min(3, Math.round((cfg.lead + a) * 10) / 10)) }); engine.setAdj(0); }, act: (k) => act[k]?.(), syncHere: (i) => engine.syncHere(i), fixLine: (i, ko) => engine.fixLine(i, ko),
   choose: (l) => engine.choose(l), paste: (t) => engine.setText(t),
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
@@ -127,6 +132,7 @@ app.whenReady().then(async () => {
   tray = new Tray(path.join(__dirname, 'tray.png')); tray.setToolTip('흥얼'); tray.on('click', openSettings);
   tray.setContextMenu(Menu.buildFromTemplate([{ label: '설정 열기', click: openSettings }, { label: '가사 숨기기/보이기', click: act.toggle }, { type: 'separator' }, { label: '종료', click: () => app.quit() }]));
   if (cfg.precise === true && !asr.downloaded) asr.start();
+  if (app.isPackaged) { upd = new Updater({ dirs: { app: __dirname, extension: EXT }, pkg: path.join(app.getAppPath(), 'package.json'), tmp: path.join(DIR, 'update') }); setTimeout(() => upd.check(), 8000); setInterval(() => upd.check(), 12 * 3600e3); }
   showArt(null); if (!process.argv.includes('--hidden')) openSettings();
   if (process.env.HEUNGEOL_TEST && !app.isPackaged) require(process.env.HEUNGEOL_TEST)({ engine, overlay, win, cfg, change, logs, store });
 });

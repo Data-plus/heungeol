@@ -1,14 +1,14 @@
 /* 가사 모양. 오버레이와 설정 창 미리보기가 같이 쓴다. --s 크기, --a 강조색, --al 밝은 강조색, --ad 어두운 강조색 */
 .ly{--s:40px;position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;max-width:100%;color:#fff;font-family:Pretendard,"Yu Gothic UI","Noto Sans CJK JP",sans-serif;font-size:var(--s);line-height:1.28}
-.ly .row{max-width:100%;min-height:1.28em;white-space:nowrap}
+.ly .row{max-width:100%;min-height:1.28em;white-space:nowrap;flex:none}
 .ly .prev,.ly .next{font-size:calc(var(--s)*.66);opacity:.82}.ly .prev{opacity:.5}.ly .prev.on{opacity:.82}
 .ly .cur{font-size:var(--s);margin:.1em 0 .12em}
-.ly .ln{position:relative;display:inline-block;padding:0 .18em}
+.ly .ln{position:relative;display:inline-block;vertical-align:top;padding:0 .18em}
 .ly .ln .f{position:absolute;inset:0;padding:inherit;clip-path:inset(-90% 100% -90% 0)}
 .ly .wrap .ln{white-space:normal;text-wrap:balance;word-break:keep-all}.ly .wrap .f{display:none}
 .ly small{display:block;font-size:.44em;font-weight:600;line-height:1.4;color:#fff;letter-spacing:.02em;-webkit-text-stroke:.16em rgba(12,10,24,.82);paint-order:stroke fill}
 .ly.step .row{animation:rise .24s cubic-bezier(.2,.8,.25,1)}@keyframes rise{from{transform:translateY(.55em)}}
-.ly .dots{display:inline-flex;gap:.35em;align-items:center;height:1.28em}.ly .dots i{width:.28em;height:.28em;border-radius:50%;background:var(--al);box-shadow:0 0 0 .07em rgba(12,10,24,.8)}
+.ly .dots{display:inline-flex;gap:.35em;align-items:center;height:1lh;vertical-align:top}.ly .dots i{width:.28em;height:.28em;border-radius:50%;background:var(--al);box-shadow:0 0 0 .07em rgba(12,10,24,.8)}
 
 /* 화면 왼쪽·오른쪽에 붙였을 때 */
 .al-l .ly:not(.t-card){align-items:flex-start;text-align:left}.al-r .ly:not(.t-card){align-items:flex-end;text-align:right}

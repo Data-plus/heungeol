@@ -1,14 +1,15 @@
 {
   "name": "heungeol",
   "productName": "흥얼",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "유튜브에서 나오는 노래의 가사(일본어는 한글 독음)를 게임 화면 위에 띄우는 오버레이",
   "main": "app/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "dist": "python scripts/dist.py"
+    "dist": "python scripts/dist.py",
+    "manifest": "node scripts/manifest.js"
   },
   "dependencies": {
     "@huggingface/transformers": "4.4.0",
@@ -58,5 +59,6 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Data-plus/heungeol.git"
-  }
+  },
+  "notes": "가사가 나오는 동안 창 크기가 바뀌지 않게 했고, 앱 안에서 바로 업데이트할 수 있습니다."
 }

@@ -1,4 +1,4 @@
-const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, lastI = null, lastLy = '', lastTop = '', moving = false, grab = null;
+const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, lastI = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0;
 const SAMPLE = { i: 0, prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
 const keyName = (k) => (k || '').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓');
 function info(box, s, q) {
@@ -23,15 +23,19 @@ function paint() {
     n.className = 'pop' + (v.note && !v.ask ? ' on' : ''); n.textContent = v.note || '';
   }
   document.body.classList.toggle('paused', !!v.paused);
-  const L = moving ? v.lines || SAMPLE : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0 }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, moving]); if (lk === lastLy) return; lastLy = lk;
+  const L = moving ? v.lines || SAMPLE : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0 }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, moving]); if (lk === lastLy) return; lastLy = lk;
   const box = $('ly'); if (!L) { box.replaceChildren(); lastI = null; return; }
-  drawLy(box, L, { ...cfg, art: art.data, el: L.el || 0, pel: L.pel || 0, rate: L.rate, paused: v.paused, max: innerWidth - 28 });
+  const late = v.paused ? 0 : ((performance.now() - at) / 1000) * (L.rate || 1); // 글꼴·커버가 늦게 와서 다시 그릴 때도 색 채우기가 이어지게
+  drawLy(box, L, { ...cfg, art: art.data, el: (L.el || 0) + late, pel: (L.pel || 0) + late, rate: L.rate, paused: v.paused, max: innerWidth - 28, wide: v.wide || (moving ? SAMPLE.cur.ko : '') });
   if (lastI !== null && L.i === lastI + 1) { void box.offsetWidth; box.classList.add('step'); } lastI = L.i;
 }
-hum.on('view', (x) => { v = x; draw(); });
+hum.on('view', (x) => { v = x; at = performance.now(); draw(); });
 hum.on('art', (x) => { art = x; setColors(document.documentElement, x.colors); lastTop = ''; draw(); });
-hum.on('style', (c) => { cfg = c; document.body.style.opacity = c.opacity / 100; draw(); });
+const FONT = { neon: 'Dongle', pen: 'NanumPen', story: 'GowunBatang' };
+hum.on('style', (c) => { cfg = c; document.fonts.load(`700 40px ${FONT[c.theme] || 'Pretendard'}`, '가사'); // 첫 줄부터 제 글꼴로 재도록 미리 읽어 둔다
+  document.body.style.opacity = c.opacity / 100; draw(); });
 addEventListener('resize', () => { lastLy = ''; draw(); }); document.fonts.ready.then(() => { lastLy = ''; draw(); });
+document.fonts.addEventListener('loadingdone', () => { wides.clear(); lastLy = ''; draw(); });
 hum.on('move', (on) => { moving = on; document.body.classList.toggle('move', on); lastLy = ''; draw(); if (on) $('done').querySelector('button').focus(); });
 $('done').querySelector('button').onclick = () => hum.call('moveDone');
 addEventListener('keydown', (e) => { if (moving && (e.key === 'Enter' || e.key === 'Escape')) hum.call('moveDone'); });

@@ -7,7 +7,7 @@
   <div id="askbox" hidden></div><div id="offer" hidden></div><div id="setup" hidden></div><div id="lines"></div>
 </main>
 <aside id="rem">
-<nav role="tablist"><button role="tab" data-t="look" aria-selected="true">모양</button><button role="tab" data-t="song" aria-selected="false">가사<i id="dot" hidden></i></button><button role="tab" data-t="etc" aria-selected="false">설정</button></nav>
+<nav role="tablist"><button role="tab" data-t="look" aria-selected="true">모양</button><button role="tab" data-t="song" aria-selected="false">가사<i id="dot" hidden></i></button><button role="tab" data-t="etc" aria-selected="false">설정<i class="dot" id="dot2" hidden></i></button></nav>
 
 <section data-p="look">
   <div id="themes" role="radiogroup" aria-label="가사 모양"></div>
@@ -45,6 +45,7 @@
   <h2>독음 사전</h2><p class="hint">이 단어는 항상 정한 대로 읽습니다.</p><form class="row2" id="wf"><input type="text" id="w1" placeholder="宇宙" aria-label="일본어"><input type="text" id="w2" placeholder="소라" aria-label="읽는 법"><button>추가</button></form><div id="wl"></div>
   <div class="fd"><span>긴 소리</span><div class="seg" data-k="longStyle"><button data-v="vowel">토오쿄오</button><button data-v="dash">토-쿄-</button><button data-v="none">토쿄</button></div></div>
   <h2>프로그램</h2><div class="fd"><span>윈도우 켤 때</span><div class="seg" data-k="boot"><button data-v="true">같이 시작</button><button data-v="false">안 함</button></div></div>
+  <div class="fd" id="ur" hidden><span>새 버전</span><div><div class="btns" style="margin:0"><button id="up"></button></div><p class="hint" id="un" hidden></p></div></div>
   <p class="hint" id="st"></p><div class="btns"><button id="fg">이 영상 기록 지우기</button><button id="df">기록 폴더 열기</button><button id="ex">확장 설치 안내</button></div>
 </section>
 </aside>
