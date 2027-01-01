@@ -53,11 +53,12 @@ function makeOverlay() {
   else fill();
   every(3000, () => { if (!hidden && !moving && view.lines) overlay.setAlwaysOnTop(true, 'screen-saver'); }); // 게임이 맨 앞을 가져가도 다시 위로
 }
+const SIZE = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: Math.min(1200, a.width - 20), height: Math.min(840, a.height - 20) }; }; /* 모양 탭이 딱 들어가는 크기 */
 const BAR = 44; /* 창 위쪽 띠 높이. settings.css의 --bar와 같아야 한다 */
 function openSettings(intro) {
   if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const ink = artNow.colors.ink; /* 창은 바탕색으로 바로 뜨고, 그 위에 화면이 그려진다 */
-  win = keep.win = new BrowserWindow({ width: 1180, height: 820, minWidth: 900, minHeight: 600, title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  win = keep.win = new BrowserWindow({ ...SIZE(), minWidth: 900, minHeight: 600, title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !keep.opened })) }); keep.opened = true;
   const w = win, show = () => { if (!w.isDestroyed() && !w.isVisible()) w.show(); }; w.once('ready-to-show', show); setTimeout(show, 700); /* 첫 화면이 그려진 다음에 보여서 빈 창이 번쩍이지 않는다 */
   holdWin(); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -148,7 +149,7 @@ async function start(carry = null) {
   if (cfg.precise === true && !asr.downloaded && asr.state !== 'downloading') asr.start();
   const raw = !app.isPackaged && process.env.HEUNGEOL_UPD; if (app.isPackaged || raw) { upd ??= new Updater({ dirs: { app: __dirname, extension: EXT }, pkg: path.join(__dirname, '..', 'package.json'), tmp: path.join(DIR, 'update'), ...(raw ? { raw } : {}) }); later(raw ? 300 : 8000, () => upd.state !== 'failed' && upd.check()); every(12 * 3600e3, () => upd.check()); }
   if (!carry) showArt(null); ready = true;
-  if (carry && win && !win.isDestroyed()) { holdWin(); if (carry.version) win.loadFile(path.join(__dirname, 'settings.html'), { query: { v: VER }, hash: 'updated=' + VER }); } /* 주소가 달라져야 새 파일로 다시 읽는다 */
+  if (carry && win && !win.isDestroyed()) { holdWin(); const b = win.getBounds(), z = SIZE(); if (carry.version && Math.abs(b.width - 1180) < 3 && Math.abs(b.height - 820) < 3 && !win.isMaximized()) win.setBounds({ x: b.x - Math.round((z.width - 1180) / 2), y: Math.max(0, b.y - Math.round((z.height - 820) / 2)), ...z }); /* 1.3.0의 기본 크기 그대로였으면 새 기본 크기로 */ if (carry.version) win.loadFile(path.join(__dirname, 'settings.html'), { query: { v: VER }, hash: 'updated=' + VER }); } /* 주소가 달라져야 새 파일로 다시 읽는다 */
   if (process.env.HEUNGEOL_TEST && !app.isPackaged && !carry) require(process.env.HEUNGEOL_TEST)({ engine, overlay, win, cfg, change, logs, store, keep, call, upd });
 }
 /** 밖에 걸어 둔 것을 모두 풀고, 새 알맹이가 이어받을 것을 돌려준다. 다시 start()로 켤 수도 있다 */

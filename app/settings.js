@@ -1,10 +1,18 @@
 const $ = (i) => document.getElementById(i); let d = null, lk = '', editing = false, rec = null, resKey = '', artUrl = null, artData = null, guide = false, themeKey = '', pvKey = '', chKey = '', lastJ = '', booted = false, fastT = null, okShown = false, minDone = null;
-const call = (...a) => hum.call(...a), refresh = () => { lastJ = ''; return tick(); }, set = (o) => call('set', o).then(refresh), act = (k) => call('act', k).then(refresh);
+const call = (...a) => hum.call(...a), refresh = () => { lastJ = ''; return tick(); }, set = (o) => { if (d) { Object.assign(d.cfg, o); controls(); pad(); } return call('set', o).then(refresh); }, /* 누르는 즉시 화면부터 바꾼다 */ act = (k) => call('act', k).then(refresh);
 const keyName = (k) => (k || '없음').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓').replace(/\+/g, ' + '), mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${p}` : `${m}:${p}`; };
 const unit = (i) => (i.dataset.r === 'size' ? i.value + 'px' : i.dataset.r === 'lead' ? (+i.value).toFixed(1) + '초' : i.value + '%'), fillOf = (i) => i.style.setProperty('--p', (i.value - i.min) / (i.max - i.min));
 const on = (b, f) => { b.onclick = f; return b; }, keep = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} }, kept = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
 const ROOT = document.documentElement, EASE_UI = 'cubic-bezier(.32,.06,.12,1)';
 
+/* 늘어났다 붙는 움직임: 가는 쪽을 먼저 알려 주고 자리를 바꾼다 */
+function slide(el, at, put) { const was = el.at; if (was === at) return; el.dataset.go = was != null && at > was ? 'r' : 'l'; el.at = at; put(); }
+/* 숫자가 바뀌면 커지는 쪽으로 굴러간다 */
+function roll(box, text, up) {
+  const a = box.lastElementChild; if (a && a.textContent === text) return; const b = mk('span', '', text); if (!a || calm.matches || !booted) { box.replaceChildren(b); return; }
+  const o = { duration: 420, easing: 'cubic-bezier(.3,1.35,.5,1)' }, y = up ? 1 : -1; for (const x of [...box.children].slice(0, -1)) x.remove(); a.style.cssText = 'position:absolute;inset:0'; box.append(b);
+  a.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${-70 * y}%)`, opacity: 0 }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).finished.then(() => a.remove(), () => {}); b.animate([{ transform: `translateY(${70 * y}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], o);
+}
 /* 커버를 작게 줄여 한 번만 흐리게 그려 둔다. 창에 살아 있는 blur 필터를 두지 않으려는 것 */
 function backdrop(data) {
   const g = $('gla'); if (!data) { g.classList.remove('on'); return; }
@@ -68,8 +76,10 @@ function lines() {
     box.scrollTop = top;
   }
   const old = box.querySelector('.cur'), nw = box.querySelector(`[data-i="${d.cur}"]`);
-  if (nw && old !== nw) { old?.classList.remove('cur'); nw.classList.add('cur'); if (!editing && !box.matches(':hover')) box.scrollTo({ top: nw.offsetTop - box.offsetTop - box.clientHeight * 0.3, behavior: calm.matches ? 'auto' : 'smooth' }); }
+  if (nw && old !== nw) { old?.classList.remove('cur'); nw.classList.add('cur'); if (old) swell(old, nw); if (!editing && !box.matches(':hover')) box.scrollTo({ top: nw.offsetTop - box.offsetTop - box.clientHeight * 0.3, behavior: calm.matches ? 'auto' : 'smooth' }); }
 }
+/* 부르는 줄은 커지고 지나간 줄은 작아진다. 자리는 바로 바꾸고 보이는 크기만 이어 준다 */
+function swell(a, b) { const x = a.querySelector('.ko'), y = b.querySelector('.ko'); if (!x || !y || calm.matches || document.hidden) return; const k = parseFloat(getComputedStyle(y).fontSize) / parseFloat(getComputedStyle(x).fontSize); for (const [e, v] of [[x, k], [y, 1 / k]]) e.animate([{ transform: `scale(${v})` }, { transform: 'none' }], { duration: 340, easing: EASE_UI }); }
 function edit(t, l, i) {
   editing = true; const n = mk('input'); n.value = l.ko; n.setAttribute('aria-label', '독음'); t.firstChild.replaceWith(n); n.focus(); n.select();
   const end = async (sv) => { if (!editing) return; editing = false; lk = ''; if (sv && n.value !== l.ko) await call('fixLine', i, n.value); refresh(); };
@@ -78,19 +88,24 @@ function edit(t, l, i) {
 const SAMPLE = { prev: null, cur: { ko: '우타우', orig: '歌う' }, next: null };
 function themes() {
   const c = d.cfg, k = JSON.stringify([c.theme, c.autoColor, c.color, artUrl]); if (k === themeKey) return; themeKey = k;
-  if (!$('themes').children.length) for (const [id, n] of THEMES) { const b = mk('button', 'th'); b.setAttribute('role', 'radio'); b.dataset.id = id; const sc = mk('span', 'sc scene'); sc.append(mk('div')); b.append(sc, mk('em', '', n)); b.onclick = () => set({ theme: id }); $('themes').append(b); }
-  for (const b of $('themes').children) { b.setAttribute('aria-checked', String(b.dataset.id === c.theme)); drawLy(b.firstChild.firstChild, SAMPLE, { theme: b.dataset.id, rows: 1, size: b.dataset.id === 'card' ? 13 : 23, orig: false, full: 58, art: artData, max: 150 }); b.firstChild.querySelectorAll('.next').forEach((x) => x.remove()); }
+  if (!$('themes').children.length) for (const [id, n] of THEMES) { const b = mk('button', 'th'); b.setAttribute('role', 'radio'); b.dataset.id = id; const sc = mk('span', 'sc scene'); sc.append(mk('div')); b.append(sc, mk('em', '', n)); b.onclick = () => { set({ theme: id }); sing1(b); }; b.onpointerenter = () => sing1(b); $('themes').append(b); } if (!$('ring')) { const r = mk('i'); r.id = 'ring'; $('themes').append(r); }
+  for (const b of document.querySelectorAll('.th')) { b.setAttribute('aria-checked', String(b.dataset.id === c.theme)); drawLy(b.firstChild.firstChild, SAMPLE, { theme: b.dataset.id, rows: 1, size: { card: 13, neon: 30, pen: 28 }[b.dataset.id] || 23, orig: false, full: 58, art: artData, max: 150 }); b.firstChild.querySelectorAll('.next').forEach((x) => x.remove()); }
+  ring();
 }
+function ring() { const t = document.querySelector('.th[aria-checked=true] .sc'), r = $('ring'); if (!t || !t.offsetWidth) return; r.style.cssText = `transform:translate(${t.offsetLeft}px,${t.offsetTop}px);width:${t.offsetWidth}px;height:${t.offsetHeight}px`; }
+/* 모양을 고르거나 올려다보면 그 글자가 한 번 불린다 */
+function sing1(b) { const f = b.querySelector('.f'); if (!f || calm.matches || f.getAnimations().length) return; const at = (v) => ({ clipPath: `inset(-90% ${v}% -90% 0)` }); f.animate([at(100), { ...at(-4), offset: 0.62 }, { ...at(-4), offset: 0.78 }, at(42)], { duration: 1150, easing: 'cubic-bezier(.4,.1,.4,1)' }); }
 const SW = ['#FF7EB0', '#FFD24A', '#6FD8FF', '#8DE07A', '#B59BFF', '#FF8A5C'];
 function controls() {
   const c = d.cfg; themes();
-  document.querySelectorAll('[data-k]').forEach((g) => g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(c[g.dataset.k] ?? '') === b.dataset.v)));
+  document.querySelectorAll('.seg').forEach((g) => { const B = [...g.querySelectorAll('button')], i = Math.max(0, B.findIndex((b) => b.dataset.v === String(c[g.dataset.k] ?? ''))); B.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j))); const t = g.firstElementChild.firstElementChild; slide(t, i, () => g.style.setProperty('--i', i)); });
+  document.querySelectorAll('[data-sw]').forEach((b) => b.setAttribute('aria-checked', String(String(c[b.dataset.sw] ?? '') === b.dataset.on)));
   document.querySelectorAll('[data-r]').forEach((i) => { if (document.activeElement !== i) i.value = c[i.dataset.r]; i.nextElementSibling.textContent = unit(i); fillOf(i); });
-  $('cf').hidden = c.autoColor !== false; if (!$('sw').children.length) { for (const x of SW) { const b = on(mk('button'), () => set({ color: x })); b.style.background = x; b.dataset.c = x; b.setAttribute('aria-label', '색 ' + x); $('sw').append(b); } const i = mk('input'); i.type = 'color'; i.setAttribute('aria-label', '다른 색'); i.oninput = () => call('set', { color: i.value }); $('sw').append(i); } for (const b of $('sw').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.c === c.color)); if (document.activeElement !== $('sw').lastChild) $('sw').lastChild.value = c.color;
+  $('cf').hidden = c.autoColor !== false; if (!$('sw').children.length) { for (const x of SW) { const b = on(mk('button'), () => set({ color: x })); b.style.background = x; b.dataset.c = x; b.setAttribute('aria-label', '색 ' + x); $('sw').append(b); } const i = mk('input'); i.type = 'color'; i.title = '다른 색'; i.setAttribute('aria-label', '다른 색'); i.oninput = () => call('set', { color: i.value }); $('sw').append(i); } for (const b of $('sw').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.c === c.color)); if (document.activeElement !== $('sw').lastChild) $('sw').lastChild.value = c.color;
   $('dspf').hidden = d.displays.length < 2; const ds = JSON.stringify(d.displays); if ($('dsp').dataset.k !== ds) { $('dsp').dataset.k = ds; $('dsp').replaceChildren(...d.displays.map((x) => { const o = mk('option', '', x.name + (x.primary ? ' 주 모니터' : '')); o.value = x.id; return o; })); } if (document.activeElement !== $('dsp')) $('dsp').value = c.display ?? d.displays.find((x) => x.primary)?.id;
-  if (!rec) { const hk = JSON.stringify([c.keys, d.badKeys]); if ($('hk').dataset.k !== hk) { $('hk').dataset.k = hk; $('hk').replaceChildren(); for (const [k, n] of Object.entries(d.keyNames)) { const s = mk('span', '', n); if (d.badKeys.includes(k)) s.append(mk('span', 'hint bad', '  다른 프로그램이 사용 중')); const b = mk('button', 'btn', keyName(c.keys[k])); b.setAttribute('aria-label', `${n} 단축키 ${keyName(c.keys[k])}. 바꾸려면 누르세요`); b.onclick = () => record(k, b); $('hk').append(s, b); } } }
+  if (!rec) { const hk = JSON.stringify([c.keys, d.badKeys]); if ($('hk').dataset.k !== hk) { $('hk').dataset.k = hk; $('hk').replaceChildren(); for (const [k, n] of Object.entries(d.keyNames)) { const s = mk('span', '', n); if (d.badKeys.includes(k)) s.append(mk('small', 'bad', '다른 프로그램이 사용 중')); const b = mk('button', 'btn', keyName(c.keys[k])); b.setAttribute('aria-label', `${n} 단축키 ${keyName(c.keys[k])}. 바꾸려면 누르세요`); b.onclick = () => record(k, b); $('hk').append(s, b); } } }
   const wk = JSON.stringify(d.words); if ($('wl').dataset.k !== wk) { $('wl').dataset.k = wk; $('wl').replaceChildren(...Object.entries(d.words).map(([a, b]) => { const r = mk('div', 'wd'); r.append(mk('span', '', `${a}  ${b}`), on(mk('button', '', '지우기'), () => call('word', a, '').then(refresh))); return r; })); }
-  const A = d.asr; $('asr').textContent = '노래를 들으면서 줄마다 실제로 부르기 시작하는 때에 맞춥니다. 가사가 등록되지 않은 곡도 이걸로 맞춥니다. 소리는 이 PC 밖으로 나가지 않습니다. ' + ({ downloading: `모델을 내려받는 중입니다 (${A.pct}%).`, error: '모델을 내려받지 못했습니다. 잠시 뒤 다시 시도합니다.' }[A.state] || (A.downloaded ? '준비돼 있습니다.' : '켜면 음성 인식 모델을 한 번 내려받습니다(약 250MB).'));
+  const A = d.asr; $('asr').textContent = A.state === 'downloading' ? `음성 인식 모델을 받는 중입니다 (${A.pct}%).` : A.state === 'error' ? '모델을 받지 못했습니다. 잠시 뒤 다시 받습니다.' : c.precise || A.downloaded ? '노래를 들으면서 줄마다 싱크를 맞춥니다.' : '켜면 음성 인식 모델을 받습니다(250MB).'; $('asr').title = '소리는 이 PC 밖으로 나가지 않습니다';
 }
 function pad() {
   const p = $('pad'), c = d.cfg, z = d.screenSize; p.style.aspectRatio = z.width + '/' + z.height; if (!p.hold) { p.firstChild.style.left = c.x * 0.66 + '%'; p.firstChild.style.top = c.y * 0.85 + '%'; } p.setAttribute('aria-valuetext', `가로 ${Math.round(c.x)}%, 세로 ${Math.round(c.y)}%`); $('mv').textContent = d.moving ? '다 옮겼어요' : '끌어서 옮기기';
@@ -106,22 +121,21 @@ function news() {
   const u = d.upd, st = u?.state, go = st === 'ready' || st === 'installer', run = st === 'working' || st === 'applying' || st === 'done', pct = typeof u?.pct === 'number' ? Math.max(0, Math.min(100, Math.round(u.pct))) : null, v = st === 'working' ? (pct ?? 0) / 100 : 1;
   const n = $('new'); n.hidden = !(go || run); n.classList.toggle('run', run); n.disabled = false; $('newt').textContent = go ? `새 버전 ${u.version}` : st === 'working' ? (pct == null ? '업데이트 받는 중' : `업데이트 ${pct}%`) : '적용하는 중'; n.style.setProperty('--v', v);
   const ok = BOOT.updated && !go && !run && st !== 'failed'; if (ok && !okShown) { okShown = true; const o = $('okv'); o.textContent = `${BOOT.updated} 버전으로 바뀌었어요`; o.hidden = false; setTimeout(() => o.classList.add('out'), 9000); setTimeout(() => (o.hidden = true), 9700); }
-  $('dot2').hidden = !go; $('ur').hidden = !u && !BOOT.updated; if (!u && !BOOT.updated) return;
-  const top = go || run || st === 'failed', box = $('ur'), sec = box.parentElement; if (top ? sec.firstElementChild !== box : box.nextElementSibling !== $('st')) { top ? sec.prepend(box) : sec.insertBefore(box, $('st')); }
-  $('uv').textContent = go ? `${u.version} 버전이 나왔어요` : st === 'working' ? `${u.version || '새'} 버전을 받고 있어요` : run ? '적용하는 중이에요' : st === 'failed' ? '업데이트하지 못했어요' : st === 'offline' ? '새 버전을 확인하지 못했어요' : st === 'checking' ? '새 버전이 있는지 확인하고 있어요' : ok ? `${BOOT.updated} 버전으로 바뀌었어요` : `지금 ${d.version} 버전을 쓰고 있어요`;
+  $('dot2').hidden = !go; const top = go || run || st === 'failed'; $('ur').hidden = !top; $('vr').hidden = top; $('vt').textContent = `버전 ${d.version}`; $('up2').hidden = !u; $('up2').disabled = st === 'checking'; $('vs').textContent = st === 'checking' ? '새 버전이 있는지 확인하고 있어요.' : st === 'offline' ? '확인하지 못했습니다. 인터넷 연결을 살펴보세요.' : ok ? '방금 바뀌었어요.' : st === 'latest' ? '최신 버전입니다.' : ''; if (!top) { if (fastT) { clearInterval(fastT); fastT = null; } return; }
+  $('uv').textContent = go ? `${u.version} 버전이 나왔어요` : st === 'working' ? `${u.version || '새'} 버전을 받고 있어요` : run ? '적용하는 중이에요' : '업데이트하지 못했어요';
   const notes = (go || run) && u.notes ? u.notes : ''; $('un').textContent = notes; $('un').hidden = !notes;
   const g = $('ug'); g.hidden = !run; g.classList.toggle('idk', st === 'working' && pct == null); g.style.setProperty('--v', v); g.setAttribute('role', 'progressbar'); g.setAttribute('aria-label', '업데이트 진행'); if (pct != null && st === 'working') g.setAttribute('aria-valuenow', pct); else g.removeAttribute('aria-valuenow');
-  const say = st === 'working' ? `${pct == null ? '' : pct + '% 받았습니다. '}흥얼은 켜 둔 채로 바뀌고, 가사는 계속 나옵니다.` : run ? '곧 이 창이 한 번 새로 그려집니다.' : st === 'installer' ? '이번 버전은 설치 파일을 새로 받아 설치해야 합니다.' : st === 'failed' ? '바뀐 것은 없습니다. 잠시 뒤 다시 해보세요.' : st === 'offline' ? '인터넷 연결을 확인하세요.' : st === 'latest' ? '최신 버전입니다.' : ''; $('us').textContent = say; $('us').hidden = !say;
-  const b = $('up'); b.hidden = run || st === 'checking' || !u; b.classList.toggle('pri', go); b.textContent = st === 'ready' ? '지금 업데이트' : st === 'installer' ? `${u.version} 설치 파일 받기` : st === 'failed' ? '다시 해보기' : st === 'offline' ? '다시 확인하기' : '새 버전 확인하기';
+  const say = st === 'working' ? `${pct == null ? '' : pct + '% 받았습니다. '}가사는 계속 나옵니다.` : run ? '곧 이 창이 한 번 새로 그려집니다.' : st === 'installer' ? '이번 버전은 설치 파일을 새로 받아 설치해야 합니다.' : st === 'failed' ? '바뀐 것은 없습니다. 잠시 뒤 다시 해보세요.' : ''; $('us').textContent = say; $('us').hidden = !say;
+  const b = $('up'); b.hidden = run || !u; b.classList.toggle('pri', go); b.textContent = st === 'ready' ? '지금 업데이트' : st === 'installer' ? `${u.version} 설치 파일 받기` : '다시 해보기';
   if (run && !fastT) fastT = setInterval(tick, 120); else if (!run && fastT) { clearInterval(fastT); fastT = null; }
 }
 function song() {
-  news(); pad(); offer(); const s = d.song, a = s?.auto, j = s?.adj || 0; $('adj').textContent = (j > 0 ? '+' : j < 0 ? '−' : '') + Math.abs(j).toFixed(1) + '초'; $('all').hidden = $('zero').hidden = !j || !s; document.querySelectorAll('.step button').forEach((b) => (b.disabled = !s));
-  $('sync').textContent = !s ? '노래가 잡히면 여기서 조정할 수 있습니다.' : a && !a.custom ? (a.text ? `들으면서 싱크를 맞추는 곡입니다. 지금까지 ${Math.min(100, Math.round(a.heard * 100))}% 들었습니다.` : '들리는 대로 받아쓴 가사라 틀린 곳이 있을 수 있습니다. 아래에서 가사를 찾아오면 정확해집니다.') : (s.source === 'title' ? '제목으로 찾은 가사입니다. 소리로 위치를 확인하는 중입니다.' : s.exact ? `${s.sung}줄 중 ${s.exact}줄을 실제 노래에 맞췄습니다.` : d.asr.on ? '노래를 들으면서 줄마다 맞추는 중입니다.' : '소리로 재생 위치를 확인했습니다. 줄마다 맞추려면 설정에서 정밀 싱크를 켜세요.') + ' ＋는 빠르게, −는 느리게입니다.';
+  news(); pad(); offer(); const s = d.song, a = s?.auto, j = s?.adj || 0; { const A = $('adj'), up = j > (A.was ?? 0); A.was = j; roll(A, (j > 0 ? '+' : j < 0 ? '−' : '') + Math.abs(j).toFixed(1) + '초', up); } $('all').hidden = $('zero').hidden = !j || !s; document.querySelectorAll('.step button').forEach((b) => (b.disabled = !s));
+  $('sync').textContent = !s ? '노래가 나오면 여기서 맞출 수 있습니다.' : a && !a.custom ? (a.text ? `들으면서 맞추고 있습니다. ${Math.min(100, Math.round(a.heard * 100))}% 들었습니다.` : '들리는 대로 받아쓴 가사라 틀릴 수 있습니다.') : s.source === 'title' && !s.exact ? '제목으로 찾았고, 소리로 확인하고 있습니다.' : s.exact ? `${s.sung}줄 중 ${s.exact}줄을 실제 노래에 맞췄습니다.` : d.asr.on ? '노래를 들으면서 줄마다 맞추고 있습니다.' : '줄마다 맞추려면 설정에서 정밀 싱크를 켜세요.';
   $('prog').hidden = !(a && !a.custom); if (a) $('prog').style.setProperty('--v', Math.min(1, a.heard));
   $('needbox').hidden = $('dot').hidden = !d.need.length; const nk = JSON.stringify(d.need); if ($('need').dataset.k !== nk) { $('need').dataset.k = nk; $('need').replaceChildren(...d.need.map((x) => { const l = mk('li'), b = mk('div', 'btns'); b.append(on(mk('button', 'btn', '네이버에서 찾기'), () => call('web', x.id, 'naver')), on(mk('button', 'btn', '구글에서 찾기'), () => call('web', x.id, 'google'))); l.append(mk('b', '', x.main), mk('small', '', `${x.title} / ${x.artist}`), b); return l; })); }
   const rk = JSON.stringify([d.cands, s?.lyricId]); if (!$('q').value && rk !== resKey) { resKey = rk; results(d.cands, s?.lyricId); }
-  const t = d.stats; $('st').textContent = `영상 ${t.videos}개, 확인한 곡 ${t.songs}개, 싱크를 맞춘 곡 ${t.shifts}개, 고친 독음 ${t.fixes}개를 기억하고 있습니다. 버전 ${d.version}`;
+  const t = d.stats, sk = JSON.stringify([t.videos, t.songs, t.exact, t.fixes]); if ($('st').dataset.k !== sk) { $('st').dataset.k = sk; $('st').replaceChildren(...[['들은 영상', t.videos], ['확인한 곡', t.songs], ['싱크 맞춘 곡', t.exact], ['고친 독음', t.fixes]].map(([n, v]) => { const x = mk('div'); x.append(mk('dt', '', n), mk('dd', '', String(v))); return x; })); }
 }
 function record(k, b) {
   rec = k; b.classList.add('rec'); b.textContent = '키를 누르세요';
@@ -134,8 +148,11 @@ const results = (list, sel) => $('res').replaceChildren(...list.map((r) => { con
 /* 오른쪽 칸이 더 이어지면 아래를 흐리게, 내려와 있으면 위에 선을 긋는다 */
 const panel = () => document.querySelector('#rem section:not([hidden])');
 function edges() { const s = panel(), r = $('rem'); if (!s) return; r.classList.toggle('more', s.scrollHeight - s.scrollTop - s.clientHeight > 6); r.classList.toggle('scrolled', s.scrollTop > 2); }
+const TABS = ['look', 'song', 'etc'];
+function ink() { const b = document.querySelector('nav button[aria-selected=true]'), i = $('ink'); if (!b.offsetWidth) return; slide(i, TABS.indexOf(b.dataset.t), () => {}); i.style.setProperty('--l', b.offsetLeft + 'px'); i.style.setProperty('--r', b.parentElement.clientWidth - b.offsetLeft - b.offsetWidth + 'px'); }
 function tab(t, focus) {
-  document.querySelectorAll('nav button').forEach((x) => { const me = x.dataset.t === t; x.setAttribute('aria-selected', String(me)); x.tabIndex = me ? 0 : -1; if (me && focus) x.focus(); }); document.querySelectorAll('[data-p]').forEach((p) => (p.hidden = p.dataset.p !== t)); keep('tab', t); edges();
+  const old = panel()?.dataset.p; document.querySelectorAll('nav button').forEach((x) => { const me = x.dataset.t === t; x.setAttribute('aria-selected', String(me)); x.tabIndex = me ? 0 : -1; if (me && focus) x.focus(); }); document.querySelectorAll('[data-p]').forEach((p) => (p.hidden = p.dataset.p !== t)); keep('tab', t); ink(); if (t === 'look') ring(); edges();
+  if (old && old !== t && booted && !calm.matches) { const x = TABS.indexOf(t) > TABS.indexOf(old) ? 18 : -18; [...panel().children].filter((b) => !b.hidden).forEach((b, i) => b.animate([{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 35, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'backwards' })); }
 }
 /* 듣는 중 막대는 창이 보이고, 앞에 있거나 뒤로 간 지 얼마 안 됐을 때만 움직인다 */
 let blurAt = 0;
@@ -150,10 +167,10 @@ async function tick() {
 /* 첫 화면: '세부 조정'은 자리가 넉넉하면 펴 두고, 업데이트 뒤라면 보던 자리로 돌아간다 */
 function first() {
   const m = $('more'); let pref = null; try { pref = localStorage.getItem('more'); } catch {} m.open = pref ? pref === '1' : true; if (!pref) { const s = $('p-look'); if (s.scrollHeight > s.clientHeight + 2) m.open = false; }
-  m.addEventListener('toggle', () => { try { localStorage.setItem('more', m.open ? '1' : '0'); } catch {} edges(); }); $('pst').addEventListener('toggle', edges);
+  m.addEventListener('toggle', () => { try { localStorage.setItem('more', m.open ? '1' : '0'); } catch {} edges(); }); for (const x of document.querySelectorAll('details')) { x.addEventListener('toggle', edges); x.addEventListener('transitionend', edges); }
   if (BOOT.updated) { const t = kept('tab'); if (t && $('p-' + t)) { tab(t); panel().scrollTop = +kept('scroll') || 0; } }
   document.querySelectorAll('#rem section').forEach((s) => s.addEventListener('scroll', () => { edges(); keep('scroll', s.scrollTop); }, { passive: true }));
-  edges(); live(); land();
+  ink(); ring(); edges(); live(); land(); requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready'))); /* 자리를 잡은 다음부터 움직인다 */
 }
 function hello() {
   if (!BOOT.intro) { minDone = Promise.resolve(); return; } $('brand').classList.add('wait'); const w = $('hw');
@@ -167,18 +184,20 @@ async function land() {
 }
 
 document.querySelectorAll('nav button').forEach((b, i, all) => { b.onclick = () => tab(b.dataset.t); b.onkeydown = (e) => { const m = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!m) return; e.preventDefault(); tab(all[(i + m + all.length) % all.length].dataset.t, true); }; });
-document.querySelectorAll('[data-k] button').forEach((b) => (b.onclick = () => { let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; set({ [b.parentElement.dataset.k]: v }); }));
+for (const g of document.querySelectorAll('.seg')) { const w = mk('i'), t = mk('i', 'mv'); w.setAttribute('aria-hidden', 'true'); w.append(t); g.style.setProperty('--n', g.children.length); g.prepend(w); } $('ink').className = 'mv';
+document.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => set({ [b.dataset.sw]: ((v) => (v === 'true' ? true : v === 'false' ? false : v))(b.getAttribute('aria-checked') === 'true' ? b.dataset.off : b.dataset.on) })));
+document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; set({ [b.parentElement.dataset.k]: v }); }));
 document.querySelectorAll('[data-r]').forEach((i) => (i.oninput = () => { i.nextElementSibling.textContent = unit(i); fillOf(i); call('set', { [i.dataset.r]: +i.value }); }));
 $('dsp').onchange = (e) => set({ display: +e.target.value }); document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => call('nudge', +b.dataset.n).then(refresh))); $('zero').onclick = () => call('setAdj', 0).then(refresh); $('all').onclick = () => call('adjAll').then(refresh);
 $('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set({ x: 50, y: 50 }); $('hid').onclick = () => act('toggle'); $('new').onclick = () => { tab('etc'); panel().scrollTop = 0; edges(); $('up').focus({ preventScroll: true }); };
 { const p = $('pad'), go = (e) => { const r = p.getBoundingClientRect(), x = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width - 0.17) / 0.66 * 100)), y = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height - 0.075) / 0.85 * 100)); const q = { x: Math.abs(x - 50) < 3 ? 50 : Math.round(x), y: Math.abs(y - 50) < 3 ? 50 : Math.round(y) }; p.firstChild.style.left = q.x * 0.66 + '%'; p.firstChild.style.top = q.y * 0.85 + '%'; call('set', q); };
-  p.onpointerdown = (e) => { p.hold = true; p.setPointerCapture(e.pointerId); go(e); }; p.onpointermove = (e) => p.hold && go(e); p.onpointerup = p.onpointercancel = () => { p.hold = false; };
+  p.onpointerdown = (e) => { p.hold = true; p.classList.add('hold'); p.setPointerCapture(e.pointerId); go(e); }; p.onpointermove = (e) => p.hold && go(e); p.onpointerup = p.onpointercancel = () => { p.hold = false; p.classList.remove('hold'); };
   p.onkeydown = (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); const c = d.cfg, lim = (v) => Math.max(0, Math.min(100, v)); set({ x: lim(c.x + m[0]), y: lim(c.y + m[1]) }); }; }
 $('re').onclick = () => act('relisten'); $('other').onclick = () => act('other');
-$('sf').onsubmit = async (e) => { e.preventDefault(); const q = $('q').value.trim(); if (!q) { resKey = ''; return refresh(); } $('res').replaceChildren(mk('li', 'hint', '찾는 중')); try { const r = await call('search', q); r.length ? results(r, d.song?.lyricId) : $('res').replaceChildren(mk('li', 'hint', '싱크 가사가 없습니다. 원어 제목으로 찾거나 아래에 가사를 붙여넣어 보세요.')); } catch { $('res').replaceChildren(mk('li', 'hint bad', '가사 서버가 응답하지 않습니다. 잠시 뒤 다시 찾아 보세요.')); } edges(); };
+$('sf').onsubmit = async (e) => { e.preventDefault(); const q = $('q').value.trim(); if (!q) { resKey = ''; return refresh(); } $('res').replaceChildren(mk('li', 'hint', '찾는 중')); try { const r = await call('search', q); r.length ? results(r, d.song?.lyricId) : $('res').replaceChildren(mk('li', 'hint', '싱크 가사가 없습니다. 원어 제목으로 찾아 보세요.')); } catch { $('res').replaceChildren(mk('li', 'hint bad', '가사 서버가 답하지 않습니다. 잠시 뒤 다시 찾아 보세요.')); } edges(); };
 $('wf').onsubmit = (e) => { e.preventDefault(); if ($('w1').value && $('w2').value) call('word', $('w1').value, $('w2').value).then(() => { $('w1').value = $('w2').value = ''; refresh(); }); };
-$('lrcb').onclick = async () => { const n = await call('paste', $('lrc').value); $('lrce').textContent = n ? `${n}줄을 붙였습니다.` : '가사로 보이는 줄을 찾지 못했습니다. 노래가 재생 중인지, 가사가 네 줄 이상인지 확인하세요.'; if (n) $('lrc').value = ''; refresh(); };
-$('up').onclick = () => call('update').then(refresh); $('fg').onclick = () => call('forgetVideo').then(refresh); $('df').onclick = () => call('dataFolder'); $('ex').onclick = () => { guide = true; $('setup').dataset.k = ''; refresh(); };
-let rsT; addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (d) { idle(); edges(); } }, 120); });
+$('lrcb').onclick = async () => { const n = await call('paste', $('lrc').value); $('lrce').textContent = n ? `${n}줄을 붙였습니다.` : '가사로 보이는 줄이 네 줄 이상 있어야 합니다.'; if (n) $('lrc').value = ''; refresh(); };
+$('up').onclick = $('up2').onclick = () => call('update').then(refresh); $('fg').onclick = () => call('forgetVideo').then(refresh); $('df').onclick = () => call('dataFolder'); $('ex').onclick = () => { guide = true; $('setup').dataset.k = ''; refresh(); };
+let rsT; addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (d) { idle(); ink(); ring(); edges(); } }, 120); });
 addEventListener('hashchange', () => { if (/^#updated=/.test(location.hash)) location.reload(); }); /* 주소 뒤만 바뀌면 페이지가 다시 읽히지 않아서 직접 읽는다 */
 hello(); tick(); { const bt = setInterval(() => (booted ? clearInterval(bt) : tick()), 70); } setInterval(() => { if (!document.hidden) tick(); }, 350);

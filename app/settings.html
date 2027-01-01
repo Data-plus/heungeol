@@ -20,51 +20,61 @@ var BOOT = {}; try { var H = decodeURIComponent(location.hash.slice(1)); if (/^u
   <div id="setup" hidden></div><div id="lines"></div>
 </main>
 <aside id="rem">
-<nav role="tablist" aria-label="설정 갈래"><button role="tab" id="t-look" data-t="look" aria-controls="p-look" aria-selected="true">모양</button><button role="tab" id="t-song" data-t="song" aria-controls="p-song" aria-selected="false" tabindex="-1">가사<i class="dot" id="dot" hidden></i></button><button role="tab" id="t-etc" data-t="etc" aria-controls="p-etc" aria-selected="false" tabindex="-1">설정<i class="dot" id="dot2" hidden></i></button></nav>
+<nav role="tablist" aria-label="설정 갈래"><button role="tab" id="t-look" data-t="look" aria-controls="p-look" aria-selected="true">모양</button><button role="tab" id="t-song" data-t="song" aria-controls="p-song" aria-selected="false" tabindex="-1">가사<i class="dot" id="dot" hidden></i></button><button role="tab" id="t-etc" data-t="etc" aria-controls="p-etc" aria-selected="false" tabindex="-1">설정<i class="dot" id="dot2" hidden></i></button><i id="ink" aria-hidden="true"></i></nav>
 
 <section data-p="look" id="p-look" role="tabpanel" aria-labelledby="t-look">
-  <div id="themes" role="radiogroup" aria-label="가사 모양"></div>
-  <div class="grp">
-    <div class="fd pos"><span>위치</span><div class="posr"><div id="pad" class="scene" role="slider" tabindex="0" aria-label="가사 위치. 방향키로 옮길 수 있습니다"><i></i></div><div class="posb"><button id="mv" class="btn" title="게임 화면에 나온 가사를 마우스로 끌어서 옮깁니다">끌어서 옮기기</button><button id="mid" class="btn">가운데로</button></div></div></div>
-    <div class="fd"><span>크기</span><label class="rng"><input type="range" data-r="size" min="22" max="90" aria-label="글자 크기"><output></output></label></div>
-    <div class="fd"><span>줄 수</span><div class="seg" data-k="rows"><button data-v="2">2줄</button><button data-v="3">3줄</button><button data-v="4">4줄</button></div></div>
-    <div class="fd"><span>색</span><div class="seg" data-k="autoColor"><button data-v="true">앨범 색 따라가기</button><button data-v="false">직접 고르기</button></div></div>
-    <div class="fd" id="cf"><span></span><div id="sw"></div></div>
+  <div class="blk"><div id="themes" role="radiogroup" aria-label="가사 모양"></div></div>
+  <div class="blk">
+    <div class="rw pos"><span>위치</span><div class="posr"><div id="pad" class="scene" role="slider" tabindex="0" aria-label="가사 위치. 방향키로 옮길 수 있습니다"><i></i></div><div class="posb"><button id="mv" class="btn" title="게임 화면에 나온 가사를 마우스로 끌어서 옮깁니다">끌어서 옮기기</button><button id="mid" class="btn">가운데로</button></div></div></div>
+    <div class="rw"><span>크기</span><label class="rng"><input type="range" data-r="size" min="22" max="90" aria-label="글자 크기"><output></output></label></div>
+    <div class="rw"><span>줄 수</span><div class="seg" data-k="rows" role="group" aria-label="줄 수"><button data-v="2">2줄</button><button data-v="3">3줄</button><button data-v="4">4줄</button></div></div>
+    <div class="rw"><span>색</span><div class="seg" data-k="autoColor" role="group" aria-label="색"><button data-v="true">앨범 색 따라가기</button><button data-v="false">직접 고르기</button></div></div>
+    <div class="rw" id="cf"><span></span><div id="sw"></div></div>
   </div>
-  <details id="more"><summary>세부 조정</summary>
-    <div class="fd"><span>진하기</span><label class="rng"><input type="range" data-r="opacity" min="25" max="100" aria-label="진하기"><output></output></label></div>
-    <div class="fd"><span>뒷배경</span><label class="rng"><input type="range" data-r="bg" min="0" max="85" aria-label="뒷배경"><output></output></label></div>
-    <div class="fd"><span>원문</span><div class="seg" data-k="orig"><button data-v="true">같이 보기</button><button data-v="false">숨기기</button></div></div>
-    <div class="fd"><span>색 채우기</span><div class="seg" data-k="sweep"><button data-v="true">켜기</button><button data-v="false">끄기</button></div></div>
-    <div class="fd" id="dspf"><span>모니터</span><select id="dsp" aria-label="가사를 띄울 모니터"></select></div>
-  </details>
+  <details id="more" class="blk"><summary>세부 조정</summary><div class="in">
+    <div class="rw"><span>진하기</span><label class="rng"><input type="range" data-r="opacity" min="25" max="100" aria-label="진하기"><output></output></label></div>
+    <div class="rw"><span>뒷배경</span><label class="rng"><input type="range" data-r="bg" min="0" max="85" aria-label="뒷배경"><output></output></label></div>
+    <label class="rw tog"><span class="lb"><b>원문도 같이 보기</b></span><button class="tg" role="switch" data-sw="orig" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
+    <label class="rw tog"><span class="lb"><b>부르는 만큼 색 채우기</b></span><button class="tg" role="switch" data-sw="sweep" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
+    <div class="rw" id="dspf"><span>모니터</span><div class="sel"><select id="dsp" aria-label="가사를 띄울 모니터"></select></div></div>
+  </div></details>
 </section>
 
 <section data-p="song" id="p-song" role="tabpanel" aria-labelledby="t-song" hidden>
-  <h2>이 곡 싱크</h2>
-  <div class="step"><button data-n="-0.5">−0.5</button><button data-n="-0.1">−0.1</button><output id="adj">0.0초</output><button data-n="0.1">+0.1</button><button data-n="0.5">+0.5</button></div>
-  <p class="hint" id="sync"></p><div id="prog" class="gauge" hidden><i></i></div>
-  <div class="btns"><button class="btn" id="all" hidden>다른 곡에도 똑같이</button><button class="btn" id="zero" hidden>되돌리기</button><button class="btn" id="re">다시 인식</button><button class="btn" id="other">다른 가사</button></div>
-  <h2>모든 곡</h2>
-  <div class="fd wide"><span>가사를 미리</span><label class="rng"><input type="range" data-r="lead" min="0" max="2.5" step="0.1" aria-label="가사를 미리 보여주는 시간"><output></output></label></div>
-  <p class="hint">노래가 나오기 몇 초 전에 가사를 보여줄지 정합니다.</p>
-  <div id="needbox" hidden><h2>가사를 못 찾은 곡</h2><p class="hint">검색한 글을 연 다음, 주소창 옆 흥얼 아이콘에서 ‘이 페이지 가사 가져오기’를 누르세요. 싱크는 노래를 들으면서 맞춥니다.</p><ul id="need"></ul></div>
-  <h2>가사 바꾸기</h2>
-  <form class="row2" id="sf"><input type="text" id="q" placeholder="원어 제목이나 가수" aria-label="원어 제목이나 가수"><button class="btn">찾기</button></form><ul class="res" id="res"></ul>
-  <details id="pst"><summary>가사 붙여넣기</summary><p class="hint">복사한 가사를 그대로 붙이면 됩니다. 원문, 독음, 번역이 섞여 있어도 알아서 골라냅니다.</p><textarea id="lrc" rows="6" aria-label="붙여넣을 가사"></textarea><div class="btns"><button class="btn" id="lrcb">이 노래에 붙이기</button></div><p class="hint bad" id="lrce" role="status"></p></details>
+  <div class="blk"><h2>이 곡 싱크</h2>
+    <div class="step"><button data-n="-0.5">−0.5</button><button data-n="-0.1">−0.1</button><output id="adj"><span>0.0초</span></output><button data-n="0.1">+0.1</button><button data-n="0.5">+0.5</button><small>느리게</small><small>빠르게</small></div>
+    <p class="hint" id="sync"></p><div id="prog" class="gauge" hidden><i></i></div>
+    <div class="btns"><button class="btn" id="re">다시 인식</button><button class="btn" id="other">다른 가사</button><button class="btn" id="zero" hidden>되돌리기</button><button class="btn" id="all" hidden>다른 곡에도 똑같이</button></div>
+  </div>
+  <div class="blk"><h2>모든 곡</h2>
+    <div class="rw"><span>미리 보기</span><label class="rng"><input type="range" data-r="lead" min="0" max="2.5" step="0.1" aria-label="가사를 미리 보여주는 시간"><output></output></label></div>
+    <p class="hint">노래보다 몇 초 먼저 가사를 띄울지 정합니다.</p>
+  </div>
+  <div class="blk" id="needbox" hidden><h2>가사를 못 찾은 곡</h2><p class="hint">찾은 글에서 주소창 옆 흥얼 아이콘을 누르세요.</p><ul id="need"></ul></div>
+  <div class="blk"><h2>가사 바꾸기</h2>
+    <form class="row2" id="sf"><input type="text" id="q" placeholder="원어 제목이나 가수" aria-label="원어 제목이나 가수"><button class="btn">찾기</button></form><ul class="res" id="res"></ul>
+  </div>
+  <details id="pst" class="blk"><summary>가사 붙여넣기</summary><div class="in"><p class="hint">복사한 글을 그대로 붙이면 가사만 골라냅니다.</p><textarea id="lrc" rows="6" aria-label="붙여넣을 가사"></textarea><button class="btn full" id="lrcb">이 노래에 붙이기</button><p class="hint bad" id="lrce" role="status"></p></div></details>
 </section>
 
 <section data-p="etc" id="p-etc" role="tabpanel" aria-labelledby="t-etc" hidden>
-  <div id="ur" hidden><b id="uv"></b><p id="un" hidden></p><div id="ug" class="gauge" hidden><i></i></div><p class="hint" id="us" role="status" hidden></p><div class="btns"><button class="btn pri" id="up"></button></div></div>
-  <h2>노래 확인</h2><div class="seg" data-k="askMode"><button data-v="new">처음 듣는 곡만 묻기</button><button data-v="never">묻지 않기</button></div>
-  <h2>정밀 싱크</h2><div class="seg" data-k="precise"><button data-v="true">켜기</button><button data-v="false">끄기</button></div>
-  <p class="hint" id="asr"></p>
-  <h2>단축키</h2><p class="hint">버튼을 누르고 새 키 조합을 누르세요. Esc는 취소입니다.</p><div id="hk"></div>
-  <h2>독음 사전</h2><p class="hint">이 단어는 항상 정한 대로 읽습니다.</p><form class="row2" id="wf"><input type="text" id="w1" placeholder="宇宙" aria-label="일본어"><input type="text" id="w2" placeholder="소라" aria-label="읽는 법"><button class="btn">추가</button></form><div id="wl"></div>
-  <div class="fd"><span>긴 소리</span><div class="seg" data-k="longStyle"><button data-v="vowel">토오쿄오</button><button data-v="dash">토-쿄-</button><button data-v="none">토쿄</button></div></div>
-  <h2>프로그램</h2><div class="fd wide"><span>윈도우 켤 때</span><div class="seg" data-k="boot"><button data-v="true">같이 시작</button><button data-v="false">안 함</button></div></div>
-  <div class="btns"><button class="btn" id="fg">이 영상 기록 지우기</button><button class="btn" id="df">기록 폴더 열기</button><button class="btn" id="ex">확장 설치 안내</button></div>
-  <p class="hint" id="st"></p>
+  <div class="blk" id="ur" hidden><div class="card"><b id="uv"></b><p id="un" hidden></p><div id="ug" class="gauge" hidden><i></i></div><p class="hint" id="us" role="status" hidden></p><button class="btn pri full" id="up"></button></div></div>
+  <div class="blk"><h2>노래 찾기</h2>
+    <label class="rw tog"><span class="lb"><b>처음 듣는 노래는 물어보기</b><small>끄면 묻지 않고 바로 가사를 띄웁니다.</small></span><button class="tg" role="switch" data-sw="askMode" data-on="new" data-off="never" aria-checked="false"><i></i><i></i></button></label>
+    <label class="rw tog"><span class="lb"><b>정밀 싱크</b><small id="asr"></small></span><button class="tg" role="switch" data-sw="precise" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
+  </div>
+  <div class="blk"><h2>독음</h2>
+    <div class="rw"><span>긴 소리</span><div class="seg" data-k="longStyle" role="group" aria-label="긴 소리 적는 법"><button data-v="vowel">토오쿄오</button><button data-v="dash">토-쿄-</button><button data-v="none">토쿄</button></div></div>
+    <div class="rw"><span>단어장</span><form class="row2" id="wf"><input type="text" id="w1" placeholder="宇宙" aria-label="일본어"><input type="text" id="w2" placeholder="소라" aria-label="읽는 법"><button class="btn">추가</button></form></div>
+    <div id="wl"></div>
+  </div>
+  <details id="keys" class="blk"><summary>단축키</summary><div class="in"><p class="hint">버튼을 누르고 새 키를 누르세요. Esc는 취소입니다.</p><div id="hk"></div></div></details>
+  <div class="blk"><h2>프로그램</h2>
+    <label class="rw tog"><span class="lb"><b>윈도우를 켤 때 같이 시작</b></span><button class="tg" role="switch" data-sw="boot" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
+    <div class="rw tog" id="vr"><span class="lb"><b id="vt"></b><small id="vs" role="status"></small></span><button class="btn" id="up2">새 버전 확인</button></div>
+    <div class="btns three"><button class="btn" id="fg" title="이 영상에서 배운 곡 위치를 지우고 처음부터 다시 듣습니다">이 영상 잊기</button><button class="btn" id="df">기록 폴더</button><button class="btn" id="ex">확장 안내</button></div>
+    <dl id="st"></dl>
+  </div>
 </section>
 </aside>
 <div id="hello" aria-hidden="true"><span id="hw"><span class="b">흥얼</span><span class="f">흥얼</span></span></div>
