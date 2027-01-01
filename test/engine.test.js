@@ -24,9 +24,20 @@ test('커버 영상: 부른 사람이 앞에 있어도 괄호 속 원곡을 찾�
   const { e, L } = await rig({ title: '도윤 - 낡은 우산 (나래) Live cover. [가사]', sung: [{ t0: 32, lines: A }], to: 75 });
   assert.equal(e.seg.raw.lyricId, 1); assert.equal(L.filter((x) => x.ask).length, 0); assert.ok(e.seg.exact >= 3); for (const i of [0, 5, 20]) assert.ok(Math.abs(at(e, A[i]) - (32 + i * 5)) < 0.7, `${i}번째 줄 ${at(e, A[i])}`);
 });
-test('제목은 같은데 가수를 모르면 물어보고, 아니라고 하면 다음 곡을 물어본다', async () => {
-  const { e, L } = await rig({ title: '가로등 (해솔) 커버', to: 30, on: { ask: (e, c, L) => setTimeout(() => (L.filter((x) => x.ask).length === 1 ? e.reject() : e.accept()), 0) } });
-  assert.equal(L.filter((x) => x.ask).length, 2); assert.ok([3, 4].includes(e.seg.raw.lyricId)); assert.equal(e.store.video('v').rejected.length, 1);
+test('제목은 같은데 가수를 모르면 후보를 한꺼번에 보여 주고, 고른 곡을 띄운다', async () => {
+  let picks; const { e, L } = await rig({ title: '가로등 (해솔) 커버', to: 30, on: { ask: (e) => { picks = e.ask.picks.map((c) => c.title + '/' + c.artist); setTimeout(() => e.accept(1), 0); } } });
+  assert.equal(L.filter((x) => x.ask).length, 1); assert.ok(picks.length >= 2 && picks.length <= 3, String(picks)); assert.ok(e.seg && picks[1].startsWith(e.seg.raw.title), String(picks)); assert.equal(e.store.video('v').rejected.length, 0);
+});
+test('후보가 다 아니라고 하면 바로 제목을 적어 달라고 한다', async () => {
+  let at = null; const { e, L } = await rig({ title: '가로등 (해솔) 커버', to: 30, on: { ask: (e) => setTimeout(() => e.reject(), 0), tick: (e, t) => { if (e.lost) at ??= t; } } });
+  assert.equal(L.filter((x) => x.ask).length, 1); assert.ok(at < 10, String(at)); assert.ok(!e.seg); assert.equal(e.detail().lost.q.includes('가로등'), true);
+});
+test('아무 단서도 없는 커버 영상은 1분 안에 제목을 물어보고, 적은 제목으로 찾는다', async () => {
+  let at = null; const { e } = await rig({ title: '별똥별에게 커버', to: 50, on: { tick: (e, t) => { if (e.lost) at ??= t; } } }); assert.ok(at > 15 && at < 45, String(at));
+  const l = await e.find('나래 낡은 우산'); assert.equal(l[0].id, 1); assert.equal(await e.take(l[0].id), true); assert.equal(e.seg.raw.lyricId, 1); assert.equal(e.view().lost, undefined);
+});
+test('노래라는 단서가 없는 영상에서는 게임 화면에 묻지 않는다', async () => {
+  const { e } = await rig({ title: '오늘의 요리 브이로그', to: 60 }); assert.equal(e.lost.soft, true); assert.equal(e.view().lost, undefined); assert.equal(e.view().ask, null);
 });
 test('"아니에요" 뒤에도 계속 듣는다: 또 같은 곡으로 들리면 한 번만 더 물어본다', async () => {
   const hit = { status: 'match', key: 'k1', title: '모래 기차', artist: '다온', offset: 20 }; const { e, L } = await rig({ title: '노래 모음', duration: 3000, to: 90, hear: () => hit, on: { ask: (e) => setTimeout(() => e.reject(), 0) } });
@@ -60,6 +71,6 @@ test('노래 방송을 곡 중간부터 다시 봐도 가사가 이어진다', a
 test('확실하지 않은 곡: 묻지 않기로 해 둔 사람에게는 커버가 아니면 짐작하지 않고, 무시한 질문은 스스로 사라진다', async () => {
   const a = await rig({ title: '가로등 가사', to: 30, ask: 'never' }); assert.ok(!a.e.seg && !a.L.some((x) => x.ask)); const b = await rig({ title: '가로등 (해솔) 커버', to: 100 }); assert.equal(b.L.filter((x) => x.ask).length, 1); assert.ok(!b.e.ask);
 });
-test('같은 노래가 다른 표기로 등록돼 있어도 한 번 아니라고 하면 다시 묻지 않는다', async () => {
-  DB.push({ id: 6, trackName: '가로등', artistName: 'GAON BAND', duration: 200, syncedLyrics: lrc(A) }); try { const { L } = await rig({ title: '가로등 (해솔) 커버', to: 60, on: { ask: (e) => setTimeout(() => e.reject(), 0) } }); assert.equal(L.filter((x) => x.ask).length, 2); } finally { DB.pop(); }
+test('같은 노래가 다른 표기로 등록돼 있으면 후보에 한 번만 나온다', async () => {
+  DB.push({ id: 6, trackName: '가로등', artistName: 'GAON BAND', duration: 200, syncedLyrics: lrc(A) }); try { let n = 0; await rig({ title: '가로등 (해솔) 커버', to: 20, on: { ask: (e) => { n = e.ask.picks.length; } } }); assert.equal(n, 2); } finally { DB.pop(); }
 });

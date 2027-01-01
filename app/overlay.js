@@ -19,11 +19,13 @@ function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰
   size = { ...from, a: b.animate([{ left: from.l + 'px', width: from.w + 'px' }, { left: now.left + 'px', width: now.width + 'px' }], { duration: MOVE, easing: EASE }) }; size.a.currentTime = T - from.t;
 }
 function paint() {
-  const showCard = v.card && v.song && !v.ask && !v.note, k = JSON.stringify([v.ask, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no]);
+  const showCard = v.card && v.song && !v.ask && !v.note, lost = !v.ask && !v.note && v.lost, k = JSON.stringify([v.ask, v.lost, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no]);
   if (k !== lastTop) {
     lastTop = k; const a = $('ask'), c = $('card'), n = $('note');
-    a.className = 'pop' + (v.ask ? (v.ask.small ? ' on small' : ' on') : '');
-    if (v.ask) { info(a, { ...v.ask, main: v.ask.title }, v.ask.again ? '다시 들어도 이 노래로 들려요' : '이 노래 맞나요?'); const ks = mk('div', 'keys'); for (const [id, t] of [['yes', '맞아요'], ['no', '아니에요']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.append(ks); }
+    const P = v.ask?.picks; a.className = 'pop' + (v.ask ? (v.ask.small ? ' on small' : ' on') + (P ? ' list' : '') : lost ? (lost.small ? ' on small' : ' on') : '');
+    if (P) { const hd = mk('div', 'hd'); hd.append(mk('span', 'q', '이 중에 있나요?'), mk('span', 'how', 'Ctrl+Alt+숫자')); const rows = P.map((x, i) => { const r = mk('div', 'pk'), t = mk('p'); t.append(mk('b', '', x.title), mk('span', 's', [x.sub, x.artist].filter(Boolean).join('  /  '))); r.append(mk('kbd', '', String(i + 1)), t); return r; }), no = mk('div', 'hd'); no.append(mk('span', 'how', '없으면 ' + keyName(cfg.keys.no))); a.replaceChildren(hd, ...rows, no); }
+    else if (lost) { const p = mk('p'), ks = mk('div', 'keys'); p.append(mk('span', 'q', '제목을 적으면 찾아 드려요'), mk('b', '', '어떤 노래인지 못 찾았어요')); for (const [id, t] of [['find', '제목 적기'], ['no', '닫기']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.classList.add('noart'); a.replaceChildren(p, ks); }
+    else if (v.ask) { info(a, { ...v.ask, main: v.ask.title }, v.ask.again ? '다시 들어도 이 노래로 들려요' : '이 노래 맞나요?'); const ks = mk('div', 'keys'); for (const [id, t] of [['yes', '맞아요'], ['no', '아니에요']]) { const d = mk('div'); d.append(mk('kbd', '', keyName(cfg.keys[id])), t); ks.append(d); } a.append(ks); }
     c.className = 'pop' + (showCard ? ' on' : ''); if (showCard) info(c, v.song);
     n.className = 'pop' + (v.note && !v.ask ? ' on' : ''); n.textContent = v.note || '';
   }

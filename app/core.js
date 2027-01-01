@@ -16,7 +16,7 @@ const KEYS = {
   yes: ['맞아요', 'Control+Alt+Y'], no: ['아니에요', 'Control+Alt+N'],
   faster: ['가사 0.1초 빠르게', 'Control+Alt+Right'], slower: ['가사 0.1초 느리게', 'Control+Alt+Left'],
   up: ['위치 위로', 'Control+Alt+Up'], down: ['위치 아래로', 'Control+Alt+Down'], left: ['위치 왼쪽으로', 'Control+Alt+Shift+Left'], right: ['위치 오른쪽으로', 'Control+Alt+Shift+Right'],
-  toggle: ['가사 숨기기/보이기', 'Control+Alt+H'], other: ['다른 가사로 바꾸기', 'Control+Alt+L'], relisten: ['다시 인식하기', 'Control+Alt+R'],
+  toggle: ['가사 숨기기/보이기', 'Control+Alt+H'], other: ['다른 가사로 바꾸기', 'Control+Alt+L'], relisten: ['다시 인식하기', 'Control+Alt+R'], find: ['제목 적어서 찾기', 'Control+Alt+F'],
 };
 const DEF = { ver: 2, rows: 3, size: 40, x: 50, y: 50, opacity: 100, orig: true, bg: 0, color: '#FF7EB0', autoColor: true, theme: 'anime', sweep: true, precise: null, boot: false, seen: false, display: null, askMode: 'new', lead: 0.8, longStyle: 'vowel',
   keys: Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, v[1]])) };
@@ -77,10 +77,16 @@ function setHidden(h) { hidden = h; h ? overlay.hide() : overlay.showInactive();
 const act = {
   yes: () => engine.accept(), no: () => engine.reject(), faster: () => engine.nudge(0.1), slower: () => engine.nudge(-0.1),
   up: () => change({ y: Math.max(0, cfg.y - 2) }), down: () => change({ y: Math.min(100, cfg.y + 2) }), left: () => change({ x: Math.max(0, cfg.x - 2) }), right: () => change({ x: Math.min(100, cfg.x + 2) }),
-  toggle: () => setHidden(!hidden), other: () => engine.nextLyrics(), relisten: () => engine.relisten(),
+  toggle: () => setHidden(!hidden), other: () => engine.nextLyrics(), relisten: () => engine.relisten(), find: () => typeTitle(),
 };
+function typeTitle() { /* 흥얼 창을 열고 제목 칸에 커서를 둔다 */
+  openSettings(); const w = win, go = () => { if (!w.isDestroyed()) w.webContents.executeJavaScript('typeTitle()', true).catch(() => {}); }; w.webContents.isLoading() ? w.webContents.once('did-finish-load', () => setTimeout(go, 400)) : go();
+}
+let picks = 0; function pickKeys(n) { /* 후보를 고르는 동안에만 Ctrl+Alt+숫자를 쓴다 */
+  if (n === picks) return; for (let i = 1; i <= picks; i++) globalShortcut.unregister('Control+Alt+' + i); picks = n; for (let i = 1; i <= n; i++) try { globalShortcut.register('Control+Alt+' + i, () => engine.accept(i - 1)); } catch {}
+}
 function bindKeys() {
-  globalShortcut.unregisterAll(); badKeys = [];
+  globalShortcut.unregisterAll(); badKeys = []; const n = picks; picks = 0; pickKeys(n);
   for (const [k, acc] of Object.entries(cfg.keys)) { if (!acc) continue; let ok = false; try { ok = globalShortcut.register(acc, () => act[k]()); } catch {} if (!ok) badKeys.push(k); }
 }
 function change(p) {
@@ -110,14 +116,16 @@ async function update() { /* 켜 둔 채로 받아서 갈아 끼운다. 새 알�
   if (upd.info.restart || upd.touched.includes('app/main.js')) { store.flush(); app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); return app.quit(); } /* 껍데기가 바뀐 버전만 껐다 켠다 */
   try { await keep.swap(upd.touched, upd.info.version); } catch (e) { upd.fail(e); log('업데이트: ' + upd.error); }
 }
+const slim = (r) => ({ id: r.id, title: r.title, artist: r.artist, album: r.album, duration: r.duration, plain: !!r.plain });
 const calls = {
   update,
   detail, set: change, move: () => moveMode(!moving), moveDone: () => moving && moveMode(false), moveTo, setAdj: (v) => engine.setAdj(+v), nudge: (v) => engine.nudge(+v), adjAll: () => { const a = engine.adj(); change({ lead: Math.max(0, Math.min(3, Math.round((cfg.lead + a) * 10) / 10)) }); engine.setAdj(0); }, act: (k) => act[k]?.(), syncHere: (i) => engine.syncHere(i), fixLine: (i, ko) => engine.fixLine(i, ko),
   choose: (l) => engine.choose(l), paste: (t) => engine.setText(t),
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
   openBrowser: (id) => { const b = browsers().find((x) => x.id === id); clipboard.writeText(`${id}://extensions`); if (b) require('child_process').spawn(b.exe, ['--new-tab'], { detached: true, stdio: 'ignore' }).unref(); return !!b; },
-  search: async (q) => (await engine.lyrics.search(q)).slice(0, 20).map((r) => ({ id: r.id, title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration })),
-  chooseId: async (id) => { const r = await engine.lyrics.byId(id); if (r) engine.choose({ id: r.id, title: r.trackName, artist: r.artistName, duration: r.duration, lrc: r.syncedLyrics }); },
+  search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => engine.lyrics.songs(await engine.find(q), 5).map((l) => { const n = names.quick(l[0].title, l[0].artist); return { ...slim(l[0]), main: n.main, sub: n.sub }; }),
+  chooseId: (id) => engine.take(id), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
+  webq: (q) => link.send({ type: 'openTab', url: 'https://search.naver.com/search.naver?query=' + encodeURIComponent(String(q).slice(0, 80) + ' 가사') }),
   word: (k, v) => { k = String(k || '').trim(); if (!k) return; if (v) store.data.words[k] = String(v).trim(); else delete store.data.words[k]; store.save(); reader.setWords(store.data.words); engine.reloadLines(); },
   extFolder: () => { clipboard.writeText(EXT); shell.showItemInFolder(path.join(EXT, 'manifest.json')); }, dataFolder: () => shell.openPath(DIR), forgetVideo: () => engine.forgetVideo(),
 };
@@ -137,7 +145,7 @@ async function start(carry = null) {
   link.on('page', (m) => { const t = want || engine.seg?.raw; const n = t ? engine.setText(m.text, t) : 0; if (n) want = null; link.send({ type: 'imported', n, title: t?.nm?.main || t?.title }); pushStatus(); }); link.on('fail', (e) => { portFail = true; log(e); });
   link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', () => openSettings());
   engine.on('ask', (c) => log(`물어봄: ${c.title} / ${c.artist}`));
-  engine.on('view', (v) => { view = v; overlay?.webContents.send('view', v); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
+  engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
     hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
   }

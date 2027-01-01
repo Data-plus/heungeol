@@ -36,10 +36,28 @@ function setup() {
 function head() {
   const s = d.song, n = s?.nm, v = d.video, L = v?.list?.length || 0; $('ear').hidden = !(v && v.listening && !s); $('cov').hidden = !(s || d.ask);
   $('statet').textContent = !v ? '' : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
-  $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
-  const a = $('askbox'), kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(d.ask && [d.ask.title, d.ask.sub, d.ask.artist, kn('yes'), kn('no')]);
-  if (a.dataset.k !== k) { a.dataset.k = k; a.hidden = !d.ask; if (d.ask) { const t = mk('div'), btn = (x, key, f) => { const b = on(mk('button', '', x), f); if (kn(key)) b.append(mk('kbd', '', kn(key))); return b; }; t.append(mk('span', '', '이 노래 맞나요?'), mk('b', '', d.ask.title), mk('span', '', [d.ask.sub, d.ask.artist].filter(Boolean).join('  /  '))); const g = mk('p', 'ab'); g.append(btn('맞아요', 'yes', () => act('yes')), btn('아니에요', 'no', () => act('no'))); a.replaceChildren(t, g); } }
+  $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
+  ask();
 }
+/* 묻는 상자: 이 노래 맞나요 / 이 중에 있나요(세 곡) / 제목을 적어 주세요 */
+function ask() {
+  const a = $('askbox'), q = d.ask, L = d.lost, kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [q.title, q.sub, q.artist, q.picks, kn('yes'), kn('no')] : L ? ['lost', d.video?.title] : null); if (a.dataset.k === k) return;
+  a.dataset.k = k; a.hidden = !q && !L; a.className = q?.picks ? 'list' : !q && L ? (L.soft ? 'list soft' : 'list') : ''; if (a.hidden) return; const line = (x) => [x.sub, x.artist].filter(Boolean).join('  /  '), t = mk('div'), btn = (x, key, f) => { const b = on(mk('button', '', x), f); if (kn(key)) b.append(mk('kbd', '', kn(key))); return b; }, g = mk('p', 'ab');
+  if (q?.picks) {
+    t.append(mk('b', '', '이 중에 있나요?')); const l = mk('div', 'pk'); q.picks.forEach((x, i) => l.append(song1(x.title, line(x), () => call('pick', i).then(refresh), i + 1))); g.append(btn('없어요', 'no', () => call('none').then(refresh)), mk('span', 'tip', `게임 중에는 Ctrl + Alt + 1${q.picks.length > 1 ? '~' + q.picks.length : ''}`)); return a.replaceChildren(t, l, g);
+  }
+  if (q) { t.append(mk('span', '', '이 노래 맞나요?'), mk('b', '', q.title), mk('span', '', line(q))); g.append(btn('맞아요', 'yes', () => act('yes')), btn('아니에요', 'no', () => act('no'))); return a.replaceChildren(t, g); }
+  t.append(mk('b', '', L.soft ? '노래가 나오고 있나요?' : '어떤 노래인지 못 찾았어요'), mk('span', '', '제목이나 가수를 적으면 바로 찾아 드려요. 번역된 제목도 됩니다.'));
+  const f = mk('form'), i = mk('input'), l = mk('div', 'pk'); i.type = 'text'; i.value = L.q; i.id = 'lostq'; i.placeholder = '예) 나라는 것 미세스 그린애플'; i.setAttribute('aria-label', '노래 제목이나 가수'); f.append(i, mk('button', '', '찾기'));
+  f.onsubmit = async (e) => { e.preventDefault(); const w = i.value.trim(); if (!w) return; g.replaceChildren(); l.replaceChildren(mk('span', '', '찾는 중')); let r = null; try { r = await call('songs', w); } catch {}
+    if (!r) return l.replaceChildren(mk('span', '', '찾지 못했습니다. 인터넷 연결을 살펴보고 다시 해보세요.'));
+    l.replaceChildren(...(r.length ? r.map((x) => song1(x.main || x.title, [x.sub, x.artist, x.plain ? '가사만 있음' : ''].filter(Boolean).join('  /  '), () => call('chooseId', x.id).then(refresh))) : [mk('span', '', '맞는 노래가 없습니다. 가수 이름을 같이 적거나 원어 제목으로 적어 보세요.')]));
+    g.replaceChildren(btn('네이버에서 가사 찾기', '', () => call('webq', w))); if (d.asr.on) g.append(btn('들리는 대로 받아쓰기', '', () => call('scribe').then(refresh))); };
+  a.replaceChildren(t, f, l, g);
+}
+const song1 = (title, sub, f, n) => { const b = on(mk('button'), f), t = mk('span'); t.append(mk('strong', '', title), mk('small', '', sub)); if (n) b.append(mk('i', '', String(n))); b.append(t); return b; };
+/* 제목 적기 단축키를 눌렀을 때: 묻는 상자가 떠 있으면 거기, 아니면 가사 탭의 찾기 칸 */
+function typeTitle() { const i = $('lostq'); if (i && !$('askbox').hidden) { i.focus(); i.select(); } else { tab('song'); $('q').focus(); $('q').select(); } }
 /* 위쪽 띠: 연결 상태, 가사 숨김, 새 버전 */
 function bar() {
   const l = $('link'); l.classList.toggle('on', d.linked && !d.extOld); $('linkt').textContent = d.portFail ? '연결 통로를 쓸 수 없어요' : d.extOld ? '확장을 바꿔야 해요' : d.linked ? '브라우저 연결됨' : d.soon ? '브라우저와 연결하는 중' : '브라우저 기다리는 중'; $('hid').hidden = !d.hidden;
@@ -49,7 +67,7 @@ const PV = { i: 'p', prev: { ko: '호시가 미치오 테라시테루' }, cur: {
 function idle() {
   const v = d.video, box = $('idle'), show = !d.song && !document.body.classList.contains('guide'); box.hidden = !show; if (!show) { pvKey = ''; return; }
   const ch = v && v.list.filter((c) => c.title).length >= 2 ? v.list : null; $('chw').hidden = !ch; $('pvw').hidden = !!ch;
-  $('say').textContent = d.ask ? '' : d.note || (!v ? '노래가 나오면 가사가 이 창과 게임 화면에 같이 나옵니다.' : v.paused ? '다시 재생하면 이어서 듣습니다.' : v.medley || ch ? '노래가 시작되면 10초쯤 듣고 찾습니다. 이야기하는 동안에는 가사 없이 기다립니다.' : '10초쯤 듣고 찾습니다. 처음 듣는 노래는 조금 더 걸릴 수 있어요.');
+  $('say').textContent = d.ask || d.lost ? '' : d.note || (!v ? '노래가 나오면 가사가 이 창과 게임 화면에 같이 나옵니다.' : v.paused ? '다시 재생하면 이어서 듣습니다.' : v.medley || ch ? '노래가 시작되면 10초쯤 듣고 찾습니다. 이야기하는 동안에는 가사 없이 기다립니다.' : '10초쯤 듣고 찾습니다. 처음 듣는 노래는 조금 더 걸릴 수 있어요.');
   tips(); if (ch) { pvKey = ''; return chapters(ch, v.ci); }
   const c = d.cfg, S = $('pvs'), W = S.clientWidth, H = S.clientHeight, ps = Math.round(Math.max(16, Math.min(c.size, W / 17, (H - 36) / (1.55 + 0.86 * (c.rows - 1) + (c.orig ? 0.62 : 0)))));
   const k = JSON.stringify([c.theme, c.rows, ps, c.orig, c.bg, c.sweep, c.opacity, c.color, c.autoColor, artUrl, W, H]); if (k === pvKey) return; pvKey = k;
@@ -194,7 +212,7 @@ $('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set
   p.onpointerdown = (e) => { p.hold = true; p.classList.add('hold'); p.setPointerCapture(e.pointerId); go(e); }; p.onpointermove = (e) => p.hold && go(e); p.onpointerup = p.onpointercancel = () => { p.hold = false; p.classList.remove('hold'); };
   p.onkeydown = (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); const c = d.cfg, lim = (v) => Math.max(0, Math.min(100, v)); set({ x: lim(c.x + m[0]), y: lim(c.y + m[1]) }); }; }
 $('re').onclick = () => act('relisten'); $('other').onclick = () => act('other');
-$('sf').onsubmit = async (e) => { e.preventDefault(); const q = $('q').value.trim(); if (!q) { resKey = ''; return refresh(); } $('res').replaceChildren(mk('li', 'hint', '찾는 중')); try { const r = await call('search', q); r.length ? results(r, d.song?.lyricId) : $('res').replaceChildren(mk('li', 'hint', '싱크 가사가 없습니다. 원어 제목으로 찾아 보세요.')); } catch { $('res').replaceChildren(mk('li', 'hint bad', '가사 서버가 답하지 않습니다. 잠시 뒤 다시 찾아 보세요.')); } edges(); };
+$('sf').onsubmit = async (e) => { e.preventDefault(); const q = $('q').value.trim(); if (!q) { resKey = ''; return refresh(); } $('res').replaceChildren(mk('li', 'hint', '찾는 중')); try { const r = await call('search', q); r.length ? results(r, d.song?.lyricId) : $('res').replaceChildren(mk('li', 'hint', '맞는 노래가 없습니다. 가수 이름을 같이 적어 보세요.')); } catch { $('res').replaceChildren(mk('li', 'hint bad', '가사 서버가 답하지 않습니다. 잠시 뒤 다시 찾아 보세요.')); } edges(); };
 $('wf').onsubmit = (e) => { e.preventDefault(); if ($('w1').value && $('w2').value) call('word', $('w1').value, $('w2').value).then(() => { $('w1').value = $('w2').value = ''; refresh(); }); };
 $('lrcb').onclick = async () => { const n = await call('paste', $('lrc').value); $('lrce').textContent = n ? `${n}줄을 붙였습니다.` : '가사로 보이는 줄이 네 줄 이상 있어야 합니다.'; if (n) $('lrc').value = ''; refresh(); };
 $('up').onclick = $('up2').onclick = () => call('update').then(refresh); $('fg').onclick = () => call('forgetVideo').then(refresh); $('df').onclick = () => call('dataFolder'); $('ex').onclick = () => { guide = true; $('setup').dataset.k = ''; refresh(); };
