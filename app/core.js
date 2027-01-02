@@ -31,7 +31,7 @@ const logs = keep.logs; const log = (m) => { logs.push(`${new Date().toLocaleTim
 const disp = () => screen.getAllDisplays().find((d) => d.id === cfg.display) || screen.getPrimaryDisplay();
 function place() {
   if (!overlay) return; const b = disp().bounds;
-  const w = Math.min(b.width, Math.round(Math.max(900, b.width * 0.62))), h = Math.min(b.height, Math.round(cfg.size * 8.4 + 120));
+  const w = Math.min(b.width, Math.round(Math.max(900, b.width * 0.62))), h = Math.min(b.height, Math.round(Math.max(420, cfg.size * 8.4 + 120))); /* 글자가 작아도 후보 카드가 그림자까지 다 들어가는 높이 */
   overlay.setBounds({ x: b.x + Math.round(((b.width - w) * cfg.x) / 100), y: b.y + Math.round(((b.height - h) * cfg.y) / 100), width: w, height: h });
 }
 let moving = false;

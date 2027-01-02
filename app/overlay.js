@@ -11,6 +11,7 @@ function layout() {
   const W = innerWidth, H = innerHeight, x = (cfg.x ?? 50) / 100, y = (cfg.y ?? 50) / 100, b = $('ly'), t = $('top'), P = 14; document.body.classList.toggle('al-l', x < 0.3); document.body.classList.toggle('al-r', x > 0.7);
   const bw = b.offsetWidth, bh = b.offsetHeight, top = P + Math.max(0, H - bh - 2 * P) * y; b.style.left = P + Math.max(0, W - bw - 2 * P) * x + 'px'; b.style.top = top + 'px';
   const th = t.offsetHeight, tw = t.offsetWidth, line = bh || cfg.size * 3, base = bh ? top : P + Math.max(0, H - line - 2 * P) * y; t.style.left = P + Math.max(0, W - tw - 2 * P) * x + 'px'; t.style.top = (base - th - 12 >= 0 ? base - th - 12 : Math.min(H - th - 4, base + line + 12)) + 'px';
+  const M = 30; if ($('pick').offsetHeight) t.style.top = M + Math.max(0, H - th - 2 * M) * y + 'px'; /* 카드가 떠 있으면 가사가 없으니 가사 줄을 피하지 않고 정한 위치에 둔다. 여백은 그림자와 고를 때 커지는 몫 */
   const w = $('wait'); if (w.className) { w.style.left = P + Math.max(0, W - w.offsetWidth - 2 * P) * x + 'px'; w.style.top = P + Math.max(0, H - w.offsetHeight - 2 * P) * y + 'px'; }
   if (moving) { const d = $('done'), dh = d.offsetHeight; d.style.left = Math.max(P, Math.min(W - d.offsetWidth - P, b.offsetLeft + bw / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = (top - dh - 18 >= 4 ? top - dh - 18 : top + bh + 18) + 'px'; }
 }
