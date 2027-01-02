@@ -407,7 +407,7 @@ class Engine extends EventEmitter {
       if (this.vid.medley) {
         const cut = this._boundary(r, hit);
         r.to = cut; const n = { ...r, from: cut, to: hit.at + 1, offset: hit.videoOffset, verified: 1, heard: hit.at + SAMPLE_SEC }; delete n.pin; if (Math.abs(n.adj || 0) > 5) delete n.adj; if (this.bare.has(r)) this.bare.add(n);
-        this._remember(n); this.seg = { raw: n, lines: this.seg.lines };
+        this._remember(n); this.seg = { ...this.seg, raw: n }; /* 줄·폭·싱크는 그대로 두고 곡이 놓인 자리만 바꾼다 */
       } else { r.offset = hit.videoOffset; r.verified = 1; this.store.save(); }
       return 15;
     }
@@ -665,6 +665,8 @@ class Engine extends EventEmitter {
     this._closeSeg(); this.ask = null; this.lost = null; this.spent = 0; this.buf = null; this._again(); this.store.save(); if (!this.vid.medley && !this.guess?.length) { this.looked = false; this.cands = []; this._begin().then(() => { if (!this.seg) this.nextRec = Math.min(this.nextRec, this.now() + 300); }); } // 제목으로도 다시 찾아본다
   }
 
+  /** 화면을 만들다 탈이 났을 때: 지금 곡을 처음부터 다시 띄운다. 기록은 남아 있어서 곧 이어진다 */
+  heal() { this.epoch++; this.busy = false; this.seg = null; this.ask = null; this.lost = null; this.note = null; this.drift = null; this.last = ''; this.nextRec = this.now() + 1000; }
   stop() { this.epoch++; this.undo = null; this.busy = false; this._closeSeg(); this.ask = null; this.lost = null; this.st = null; this.vid = null; this.cands = []; }
 
   // ── 화면 ──
@@ -689,7 +691,7 @@ class Engine extends EventEmitter {
       if (i === L.length - 1 && x - (L[i].end ?? L[i].t) > 10) return v;
       const at = (k, sing) => (L[k] ? { k, ko: L[k].ko, orig: L[k].orig === L[k].ko ? '' : L[k].orig, ...(sing ? { dur: dur(k), kf: L[k].kf } : {}) } : null);
       const blank = i < 0 || !L[i].orig, n = next(i + 1); let p = i - 1; while (L[p] && !L[p].orig) p--;
-      v.lines = { i, prev: blank ? null : at(p, true), cur: blank ? null : at(i, true), next: at(n), next2: at(next(n + 1)) }; v.jump = this.epoch; v.wide = this.seg.wides[i]; v.dual = this.seg.dual;
+      v.lines = { i, prev: blank ? null : at(p, true), cur: blank ? null : at(i, true), next: at(n), next2: at(next(n + 1)) }; v.jump = this.epoch; v.wide = this.seg.wides?.[i]; v.dual = this.seg.dual;
       if (blank && L[n]) v.lines.count = Math.ceil(L[n].t - x);
     } else if (!this.seg && !this.ask && s && !s.paused && !s.ad) v.listening = true;
     return v;

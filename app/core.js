@@ -192,7 +192,8 @@ async function start(carry = null) {
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
     hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; engine.told = carry.told ?? true; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
   }
-  makeOverlay(); bindKeys(); every(50, () => engine.tick());
+  makeOverlay(); bindKeys(); let sick = 0; every(50, () => { try { engine.tick(); } catch (e) { if (sick++ < 20) log('다시 이어 감: ' + e.stack); engine.heal(); } });
+  on(process, 'uncaughtException', (e) => log('오류: ' + (e?.stack || e))); /* 게임 위에 오류 창을 띄우지 않는다. 기록만 남기고 하던 일을 계속한다 */
   on(screen, 'display-metrics-changed', place); on(screen, 'display-removed', place); on(screen, 'display-added', place); on(app, 'second-instance', () => openSettings());
   on(ipcMain, 'drag-ext', (e) => e.sender.startDrag({ file: EXT, icon: nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 64 }) }));
   const tray = (keep.tray ??= new Tray(path.join(__dirname, 'tray.png'))); tray.setToolTip('흥얼'); on(tray, 'click', () => openSettings());

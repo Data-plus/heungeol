@@ -33,3 +33,10 @@ test('지우고 다시 듣기를 잘못 눌러도 되돌릴 수 있다', async (
 test('앨범 그림을 찾아봐도 없으면 그 영상의 썸네일을 쓴다', async () => {
   const { e, go } = await stage('다온 - 모래 기차 [Official MV]', 190, [{ ...S[0], t0: 10 }]); await go(5); assert.equal(e.view().song.art, 'https://i.ytimg.com/vi/aaaaaaaaaa1/maxresdefault.jpg'); assert.equal(e.seg.raw.art ?? null, null); e.seg.raw.art = 'https://is1-ssl.mzstatic.com/a/500x500bb.jpg'; assert.match(e.view().song.art, /mzstatic/);
 });
+test('모음 영상에서 같은 곡의 위치가 도중에 달라져도 멈추지 않고 그 자리부터 이어 간다', async () => {
+  const cutAt = 330, { e, go, c } = await stage('비 오는 날 듣기 좋은 노래', 3600, [{ ...S[0], t0: 290, len: cutAt - 290 }, { ...S[0], t0: 310, len: 400 }]); c.t = 300; await go(90); const v = e.view();
+  assert.equal(e.rec.segments.length, 2); assert.ok(Math.abs(e.seg.raw.offset - 310) < 1); assert.ok(v.lines && v.wide, '줄과 가사 폭이 그대로 남아 있다'); assert.ok(e.seg.lrc);
+});
+test('화면을 만들다 탈이 나도 곡을 다시 띄워 이어 간다', async () => {
+  const { e, go, name: cur } = await stage('다온 - 모래 기차 [Official MV]', 190, [{ ...S[0], t0: 10 }]); await go(30); const was = cur(); e.seg.lines = [null]; assert.throws(() => e.tick()); e.heal(); await go(2); assert.equal(cur(), was); assert.ok(e.view().lines);
+});
