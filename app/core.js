@@ -158,7 +158,7 @@ async function start(carry = null) {
   link.on('hello', (m) => { extVer = m.v; if (m.v !== EXT_VER) { if (!link.told) { link.told = true; link.send({ type: 'reload' }); } } else if (!cfg.seen) change({ seen: true }); });
   link.on('page', (m) => { const t = want || engine.seg?.raw; const n = t ? engine.setText(m.text, t) : 0; if (n) want = null; link.send({ type: 'imported', n, title: t?.nm?.main || t?.title }); pushStatus(); }); link.on('fail', (e) => { portFail = true; log(e); });
   link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', () => openSettings());
-  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; if (P?.length > 1) for (const x of P) picOf(x.list[0]).then((d) => { x.pic = d; engine.last = ''; }, () => {}); });
+  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; if (P?.length > 1) for (const x of P) if (!x.pic) picOf(x.list[0] || { title: x.title, artist: x.artist, duration: x.adur }).then((d) => { x.pic = d; engine.last = ''; }, () => {}); });
   engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
     hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });

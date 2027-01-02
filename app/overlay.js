@@ -21,7 +21,7 @@ function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰
 function paint() {
   const P = v.ask?.picks, D = $('deck'); if (P) deck = P; else if (deck) { // 고른 카드가 커졌다가 곡 카드로 넘어간다
     const i = v.song ? deck.findIndex((x) => x.title === v.song.main) : -1; deck = null; choose(D, i < 0 ? null : i); $('pick').classList.add('off'); hold = performance.now() + (i < 0 ? 240 : 640); clearTimeout(holdT); holdT = setTimeout(() => { hold = 0; $('pick').className = 'pop'; D.replaceChildren(); delete D.dataset.deck; lastTop = ''; draw(); }, hold - performance.now()); }
-  if (P) { clearTimeout(holdT); hold = 0; $('pick').className = 'pop on' + (v.ask.small ? ' small' : ''); drawDeck(D, P); $('how').textContent = `Ctrl+Alt+1~${P.length}`; $('hown').textContent = keyName(cfg.keys.no); }
+  if (P) { clearTimeout(holdT); hold = 0; $('pick').className = 'pop on' + (v.ask.small ? ' small' : ''); drawDeck(D, P); const [say, how] = deckSay(P); $('hows').textContent = say; $('how').textContent = how; $('hown').textContent = keyName(cfg.keys.no); }
   const showCard = v.card && v.song && !v.ask && !v.note && !hold, one = v.ask && !P && !hold ? v.ask : null, lost = !v.ask && !v.note && !hold && v.lost, k = JSON.stringify([one, !!P, lost, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no, cfg.keys.find]);
   if (k !== lastTop) {
     lastTop = k; const a = $('ask'), c = $('card'), n = $('note');
@@ -33,7 +33,7 @@ function paint() {
     n.className = 'pop' + (v.note && !v.ask && !hold ? ' on' : ''); n.textContent = v.note || '';
   }
   document.body.classList.toggle('paused', !!v.paused); if (hold) return; // 고른 카드가 물러난 다음에 가사를 띄운다
-  const L = moving ? v.lines || SAMPLE : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0, count: L.count > 3 ? 9 : L.count }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, v.dual, moving]); if (lk === lastLy) return; lastLy = lk;
+  const L = moving ? v.lines || SAMPLE : P ? null : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0, count: L.count > 3 ? 9 : L.count }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, v.dual, moving]); if (lk === lastLy) return; lastLy = lk;
   const box = $('ly'); if (!L) { if (!box.firstChild || out) return; // 노래가 끝나면 스르르 사라진다
     const gone = () => { out?.cancel(); out = null; box.replaceChildren(); box.at = box.step = null; }; if (calm.matches) return gone();
     out = box.animate([{ opacity: getComputedStyle(box).opacity }, { opacity: 0 }], { duration: 320, easing: 'ease-in', fill: 'forwards' }); out.onfinish = () => { gone(); layout(); }; return; }

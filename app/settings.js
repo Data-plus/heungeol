@@ -41,10 +41,10 @@ function head() {
 }
 /* 묻는 상자: 이 노래 맞나요 / 이 중에 있나요(세 곡) / 제목을 적어 주세요 */
 function ask() {
-  const a = $('askbox'), q = d.ask, L = d.lost, kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [q.title, q.sub, q.artist, q.picks?.map((x) => [x.title, x.artist]), kn('yes'), kn('no')] : L ? ['lost', d.video?.title, L.q] : null); if (a.dataset.k === k) { if (q?.picks && a.deck) drawDeck(a.deck, q.picks, a.pick); return; }
+  const a = $('askbox'), q = d.ask, L = d.lost, kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [q.title, q.sub, q.artist, q.picks?.map((x) => [x.title, x.artist]), kn('yes'), kn('no')] : L ? ['lost', d.video?.title, L.q] : null); if (a.dataset.k === k) { if (q?.picks && a.deck) { drawDeck(a.deck, q.picks, a.pick); a.say(q.picks); } return; }
   a.dataset.k = k; a.hidden = !q && !L; a.className = q?.picks ? 'list soft' : !q && L ? (L.soft ? 'list soft' : 'list') : ''; if (a.hidden) return; const line = (x) => [x.sub, x.artist].filter(Boolean).join('  /  '), t = mk('div'), btn = (x, key, f) => { const b = on(mk('button', '', x), f); if (kn(key)) b.append(mk('kbd', '', kn(key))); return b; }, g = mk('p', 'ab');
   if (q?.picks) {
-    t.append(mk('b', '', '이 중에 있나요?')); const l = a.deck = mk('div'); a.pick = (i) => { choose(l, i); setTimeout(() => call('pick', i).then(refresh), calm.matches ? 0 : 420); }; drawDeck(l, q.picks, a.pick); g.append(btn('없어요', 'no', () => call('none').then(refresh)), mk('span', 'tip', `게임 중에는 Ctrl + Alt + 1${q.picks.length > 1 ? '~' + q.picks.length : ''}`)); return a.replaceChildren(t, l, g);
+    const hb = mk('b'), tip = mk('span', 'tip'); a.say = (P) => { const [s, h] = deckSay(P); hb.textContent = s; tip.textContent = `게임 중에는 ${h.replace('맞으면 ', '').replace(/\+/g, ' + ')}`; }; a.say(q.picks); t.append(hb); const l = a.deck = mk('div'); a.pick = (i) => { choose(l, i); setTimeout(() => call('pick', i).then(refresh), calm.matches ? 0 : 420); }; drawDeck(l, q.picks, a.pick); g.append(btn('없어요', 'no', () => call('none').then(refresh)), tip); return a.replaceChildren(t, l, g);
   }
   if (q) { t.append(mk('span', '', '이 노래 맞나요?'), mk('b', '', q.title), mk('span', '', line(q))); g.append(btn('맞아요', 'yes', () => act('yes')), btn('아니에요', 'no', () => act('no'))); return a.replaceChildren(t, g); }
   t.append(mk('b', '', L.soft ? '노래가 나오고 있나요?' : '어떤 노래인지 못 찾았어요'), mk('span', '', '제목이나 가수를 적으면 바로 찾아 드려요. 번역된 제목도 됩니다.'));

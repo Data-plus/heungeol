@@ -33,3 +33,7 @@ test('작품명은 영상에 적힌 그대로 쓰고, 노래 제목은 작품명
   for (const t of ['버스커 버스커 - 벚꽃 엔딩', 'Ed Sheeran - Perfect', '아이유 - 밤편지', '도깨비 OST', '']) assert.equal(workOf(t), '', t);
   for (const t of ['버스커 버스커 - 벚꽃 엔딩', 'Ed Sheeran - Perfect']) assert.ok(tokens(t, '').parts.every((p) => !p.work), t); assert.ok(tokens('버스커 버스커 - 벚꽃 엔딩', '').parts.some((p) => p.t === '벚꽃 엔딩'));
 });
+test('공식 채널의 라이브: 채널 이름은 부른 사람이자 원곡 가수라 검색어에서 빼지 않는다', () => {
+  const { tokens, queries } = require('../app/title'), q = (t, c) => queries(tokens(t, c)); assert.ok(q('Mrs. GREEN APPLE – GOOD DAY(第76回NHK紅白歌合戦 歌唱曲)【LIVE “BABEL no TOH” 2025 December Edit】', 'Mrs. GREEN APPLE').some((x) => /good day/.test(x) && /mrs green apple/.test(x)));
+  assert.ok(tokens('토키노 메리 - 나라는 것 Live cover', '토키노 메리').parts.some((p) => p.s), '남의 노래를 부른 영상에서는 지금처럼 뺀다');
+});

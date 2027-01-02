@@ -42,7 +42,7 @@ class Engine extends EventEmitter {
   _meta(s) {
     const chapters = s.chapters?.length >= 3 ? s.chapters : parseTimestamps(s.description);
     this.vid = { id: s.videoId, title: s.title, channel: s.channel, duration: s.duration, chapters, desc: s.description || '' };
-    this.vid.medley = isMedley(this.vid); const k = tokens(s.title, s.channel); this.vid.cover = k.cover; this.vid.music = k.music; this.vid.live = /\blive\b|라이브|ライブ|콘서트|공연|直播|弾き語り/i.test((s.title || '').normalize('NFKC')); this.vid.songs = isSongList(this.vid);
+    this.vid.medley = isMedley(this.vid); const k = tokens(s.title, s.channel); this.vid.cover = k.cover; this.vid.sung = k.sung; this.vid.music = k.music; this.vid.live = /\blive\b|라이브|ライブ|콘서트|공연|直播|弾き語り/i.test((s.title || '').normalize('NFKC')); this.vid.songs = isSongList(this.vid);
   }
   _load(s) {
     this.epoch++; this.busy = false; this._closeSeg(); this.ask = null; this.note = null; this.misses = 0; this.looks = new Map(); this.askedCh = null; /* busy를 풀지 않으면 앞 영상에서 듣던 중에 넘어왔을 때 영영 듣지 않는다 */
@@ -65,7 +65,7 @@ class Engine extends EventEmitter {
       if (found[0]?.conf >= 0.82 && !found[0].guess) { this._merge(found); this._setSeg(p, found[0]); }
       else if (text && this.autoOn) { // 시각 없는 가사만 있는 곡: 소리를 들으면서 줄마다 시각을 만든다
         this._setSeg(p, this._plain(text)); }
-      else if (this.vid.cover && this.guess.some((x) => !x.weak)) this._fromTitle(); // 커버는 소리로 곡을 알아내기 어려우니 바로 물어본다
+      else if (this.vid.sung && this.guess.some((x) => !x.weak)) this._fromTitle(); // 커버는 소리로 곡을 알아내기 어려우니 바로 물어본다. 본인 라이브는 소리부터 들어 본다
     } catch (e) { this._say('가사 서버에 연결하지 못했어요. 잠시 뒤 다시 시도합니다.'); }
     finally { if (ep === this.epoch) { this.busy = false; this.nextRec = this.now() + 300; } }
   }
@@ -375,6 +375,7 @@ class Engine extends EventEmitter {
     const inTitle = !c.guess && !this.vid.medley && sim(this.vid.title, c.title) >= 0.7;
     const auto = this.settings.askMode === 'never' || c.sure || this.store.data.known[c.key] || (inTitle && !this.seg);
     this.eager = 0; this.same = null; if (this.note?.text.startsWith('다시 듣고')) this.note = null;
+    if (this.ask?.picks && !c.guess) return this._mark(c);
     if (auto && !c.again) { this._accept(c, false); return this.checkGap; }
     if (this.ask?.c.key === c.key) { this.ask.c.offset = c.offset; return this.checkGap; }
     if (this.names && c.st) { c.nm = pickName(this.names.quick(c.st.st, c.st.sa)); this.names.get(c.st.st, c.st.sa, c.st.apple).then((n) => { c.nm = pickName(n); }, () => {}); }
@@ -451,7 +452,7 @@ class Engine extends EventEmitter {
   }
 
   // ── 사용자 응답 ──
-  accept(i = 0) { if (this.ask) { const c = this.ask.picks?.[i] || (i ? null : this.ask.c); if (!c) return; this.ask = null; this._accept(c, true); } }
+  accept(i = null) { if (this.ask) { const c = i == null ? this.ask.c : this.ask.picks?.[i] || (i ? null : this.ask.c); if (!c) return; this.ask = null; this._accept(c, true); } }
   reject() {
     if (!this.ask) return this.dismiss(); const c = this.ask.c, P = this.ask.picks; this.ask = null;
     if (P) { // 세 곡 다 아니라고 하면 다음 후보를 보여 주고, 더 없으면 바로 제목을 묻는다
@@ -461,7 +462,15 @@ class Engine extends EventEmitter {
     this.rec.rejected.push({ key: c.key, t: c.t }); this.store.save(); if (this.store.data.known[c.key]) delete this.store.data.known[c.key];
     this._again();
   }
+  /** 카드가 떠 있는 동안 소리로 곡을 찾았다. 물어봐 놓고 혼자 시작하지 않고, 그 곡을 카드에 표시해서 고르게 한다 */
+  _mark(c) {
+    const A = this.ask, P = A.picks, l = c.list[0]?.lrc, i = P.findIndex((p) => p.key === c.key || (c.shz && p.shz === c.shz) || variant(p, c) || (l && p.list[0]?.lrc && alike(l, p.list[0].lrc)));
+    if (i >= 0 && P[i].heard) { P[i].offset = c.offset; P[i].t = c.t; return this.checkGap; }
+    const n = { ...c, heard: true, nm: i >= 0 ? P[i].nm : this.names ? pickName(this.names.quick(c.st?.st || c.title, c.st?.sa || c.artist)) : undefined, pic: P[i]?.pic };
+    A.picks = i >= 0 ? P.map((p, j) => (j === i ? n : { ...p, heard: false })) : [n, ...P.filter((p) => !p.heard)].slice(0, 3); A.c = n; A.at = this.now(); this.last = ''; this.emit('ask', n); return this.checkGap;
+  }
   _accept(c, byUser) {
+    this.ask = null; // 소리로 찾아서 바로 띄울 때도 묻던 카드는 치운다
     // 곡보다 훨씬 긴 영상이면 뒤에 다른 곡이 더 있다고 보고 계속 듣는다
     if (!this.vid.medley && c.adur && this.vid.duration > c.adur * 1.6) this.vid.medley = true;
     const prev = this.rec.segments.filter((x) => x.from < c.t && x.to <= c.t + 1).pop();
@@ -557,7 +566,7 @@ class Engine extends EventEmitter {
   view() {
     const v = { ask: null, note: null, lines: null, idle: !this.st };
     if (this.note) { if (this.now() < this.note.until) v.note = this.note.text; else this.note = null; }
-    if (this.ask) v.ask = { title: this.ask.c.nm?.main || this.ask.c.title, sub: this.ask.c.nm?.sub || '', artist: this.ask.c.nm?.artist || this.ask.c.artist, art: this.ask.c.st?.art || null, hasLyrics: this.ask.c.list.length > 0, small: this.now() - this.ask.at > 15000, again: !!this.ask.c.again, ...(this.ask.picks?.length > 1 ? { small: this.now() - this.ask.at > 25000, picks: this.ask.picks.map((c) => ({ title: c.nm?.main || c.title, sub: c.nm?.sub || '', artist: c.nm?.artist || c.artist, pic: c.pic || null })) } : {}) };
+    if (this.ask) v.ask = { title: this.ask.c.nm?.main || this.ask.c.title, sub: this.ask.c.nm?.sub || '', artist: this.ask.c.nm?.artist || this.ask.c.artist, art: this.ask.c.st?.art || null, hasLyrics: this.ask.c.list.length > 0, small: this.now() - this.ask.at > 15000, again: !!this.ask.c.again, ...(this.ask.picks?.length > 1 ? { small: this.now() - this.ask.at > 25000, picks: this.ask.picks.map((c) => ({ title: c.nm?.main || c.title, sub: c.nm?.sub || '', artist: c.nm?.artist || c.artist, pic: c.pic || null, heard: !!c.heard })) } : {}) };
     else if (this.lost && !this.seg && !(this.st?.paused)) { const a = this.now() - this.lost.at; if (!this.lost.soft && a < 60000) v.lost = { small: a > 15000 }; }
     const s = this.st; v.paused = !!(s?.paused || s?.ad);
     const q = this.seg?.raw; if (q) { v.song = { main: q.nm?.main || q.title, sub: q.nm?.sub || '', artist: q.nm?.artist || q.artist, art: q.art || null }; v.card = this.now() - this.seg.at < 7000; }

@@ -83,6 +83,7 @@ function sim(a, b) {
 }
 // ── 제목 문장을 낱말로 쪼개서, 등록된 곡의 제목·가수가 그 안에 그대로 들어 있는지 본다 ──
 // "부른 사람 - 곡명 (원곡 가수) Live cover. [가사]"처럼 순서가 제각각인 제목에서도 원곡을 찾기 위한 것
+const SUNG = /커버|노래\s?방송|노방|부르는|歌枠|불러\s?(보았|봤|드)|歌ってみた|歌いました|弾き語り|\bcover(ed|s)?\b/i; /* 남의 노래를 부른 영상. '라이브'만으로는 자기 노래일 수 있어서 채널 이름을 부른 사람으로 보지 않는다 */
 const COVER = /커버|노래\s?방송|노방|부르는|歌枠|불러\s?(보았|봤|드)|라이브|歌ってみた|歌いました|弾き語り|\bcover(ed|s)?\b|\blive\b/i;
 const MUSIC = /가사|노래|싱어|발라드|뮤비|음원|직캠|노래방|원곡|독음|歌|曲|\blyrics?\b|\bm\/?v\b|\bfeat\b|\bost\b|\bsong\b|\bsing/i;
 const JUNK = new RegExp('^(' + ['가사', '가사집', '가사해석', '독음', '발음', '번역', '해석', '한글자막', '자막', '커버곡?', '라이브', '라이브클립', '노래방', '원곡', '원곡자', '뮤비', '뮤직비디오', '공식', '고음질', '음원', '직캠', '무대', '안무', '안무영상', '커버댄스', '댄스커버', '퍼포먼스', '풀버전', '불러보았다', '불러봤다', '불러봤습니다', '신곡', '듣기', '주제가',
@@ -99,7 +100,7 @@ function workOf(title) { const b = (title || '').normalize('NFKC').split(SPLIT).
 function tokens(raw, channel) {
   const out = [], parts = [], raws = new Map(); let g = 0; const say = (l) => l.map((x) => raws.get(x)).join(' ');
   const t = (raw || '').replace(BAR, '|').normalize('NFKC').replace(/#\S+/g, ' ')
-    .replace(/\p{Extended_Pictographic}/gu, ' ').replace(/(?<=[\u30a0-\u30ff])[・･](?=[\u30a0-\u30ff])/g, ''), cover = COVER.test(t);
+    .replace(/\p{Extended_Pictographic}/gu, ' ').replace(/(?<=[\u30a0-\u30ff])[・･](?=[\u30a0-\u30ff])/g, ''), cover = COVER.test(t), sung = SUNG.test(t);
   const ch = (cleanChannel(channel) || '').split(/[\s()\[\]\/|,]+/).map(word).filter(Boolean), chAll = ch.join('');
 const isCh = (w) => w.length > 1 && !!chAll && (w === chAll || ch.includes(w) || (chAll.includes(w) && (w.length > 3 || (w.length > 2 && /[^\x00-\x7f]/.test(w)))));
   // "커버 by 아무개" 뒤는 부른 사람. 괄호 안이면 괄호까지만
@@ -114,7 +115,7 @@ const isCh = (w) => w.length > 1 && !!chAll && (w === chAll || ch.includes(w) ||
       const js = ws.map((w) => JUNK.test(w)), c = ws.findIndex((w) => CV.test(w)), own = ws.filter((_, k) => !js[k]), w = own.join('');
       // "… cover 아무개"면 뒤가 부른 사람, "… / 아무개 cover"면 앞이 부른 사람(줄표로 나뉜 것은 곡명일 수도 있어 단정하지 않는다)
       let s = ws.map(() => false); if (c >= 0 && ws.slice(c + 1).some((_, k) => !js[c + 1 + k]) && (parts.length || c > 0 || i + 2 < bits.length)) s = ws.map((_, k) => k > c && !js[k]); else if (c > 0 && own.length && parts.length && /[\/|\])】」』]$/.test(sep)) s = js.map((j) => !j);
-      if (cover && isCh(w)) s = js.map((j) => !j);
+      if (sung && isCh(w)) s = js.map((j) => !j);
       const pv = parts[parts.length - 1]; if (pv?.s && own.length && (/^[(（]$/.test(sep) || /^x$/i.test(ws[0]))) s = js.map((j) => !j); // 부른 사람 (영어 이름), 부른 사람 x 부른 사람
       ws.forEach((x, k) => out.push({ w: x, g, j: js[k], s: s[k] }));
       const hard = (k) => js[k] && !SOFT.test(ws[k]); let i0 = 0, i1 = ws.length; // 앞뒤에 붙은 군더더기("… Live cover")부터 떼고, 영어 곡명 안의 흔한 낱말("Dance Hall")은 살린다
@@ -122,7 +123,7 @@ const isCh = (w) => w.length > 1 && !!chAll && (w === chAll || ch.includes(w) ||
       const mid = ws.slice(i0, i1), latin = mid.length > 1 && mid.every((w, k) => /^[\x00-\u024f]+$/.test(w) && !hard(i0 + k)) && !js.slice(i0, i1).every(Boolean); const keep = ws.filter((_, k) => (!js[k] || (latin && k >= i0 && k < i1)) && !s[k]), who = ws.filter((_, k) => s[k]); const ob = /[(\[（【『「]$/.test(sep); if (keep.length) parts.push({ work: WORK.test(bits[i]), ob, t: say(keep), w: keep.join(''), g, s: false, q: /[「『“"'〈《<]$/.test(mark) }); if (who.length) parts.push({ t: say(who), w: who.join(''), g, s: true }); g++; sep = '';
     }
   }
-  return { list: out, parts, ch, chAll, cover, music: cover || MUSIC.test(t), by: by ? word(by[1]) : '' };
+  return { list: out, parts, ch, chAll, cover, sung, music: cover || MUSIC.test(t), by: by ? word(by[1]) : '' };
 }
 const names = (s) => { s = (s || '').normalize('NFKC').replace(/^\d{1,3}\s*\.\s+/, ''); const o = [s, s.replace(/[(\[].*?[)\]]/g, ' ')]; for (const m of s.matchAll(/[(\[]([^)\]]+)[)\]]/g)) o.push(m[1]); for (const x of s.split(/\s+[-–—/|]\s+|[,&]|\s+x\s+/i)) o.push(x); if (/[〜～~]/.test(s)) o.push(...s.split(/[〜～~]/));
   const ko = s.match(/[가-힣][가-힣\s\d!?,.~]*[가-힣]/g); if (ko && /[a-z]{2}/i.test(s)) o.push(...ko, s.replace(/[가-힣]+/g, ' ')); return [...new Set(o.map(word))].filter(Boolean); };
@@ -154,7 +155,7 @@ function evidence(tk, trackName, artistName) {
 /** 가사 서버에 물어볼 말들. 부른 사람은 빼고, 문장처럼 긴 덩어리는 뒤로 */
 function queries(tk) {
   const q = [], add = (s) => { s = s.trim(); if (s.length > 1 && !q.includes(s)) q.push(s); }, P = mains(tk), use = [...P].sort((a, b) => b.t.length - a.t.length).slice(0, 4);
-  if (P.length > 1) add(`${P[0].t} ${P[1].t}`); if (use.length > 2) add(`${use[0].t} ${use[1].t}`); for (const p of use) add(p.t); const me = tk.parts.find((p) => p.s); if (me && P[0]) add(`${P[0].t} ${me.t}`); else if (P.length === 1 && tk.ch.length) add(`${P[0].t} ${tk.ch.slice(0, 3).join(' ')}`); return q.slice(0, 7);
+  if (P.length > 1) add(`${P[0].t} ${P[1].t}`); if (use.length > 2) add(`${use[0].t} ${use[1].t}`); for (const p of use) add(p.t); const me = tk.parts.find((p) => p.s) || P.find((p) => p.w === tk.chAll); if (me && P[0]) for (const p of P.filter((x) => x !== me).slice(0, 3)) add(`${p.t} ${me.t}`); else if (P.length === 1 && tk.ch.length) add(`${P[0].t} ${tk.ch.slice(0, 3).join(' ')}`); return q.slice(0, 9);
 }
 /** 곡명이나 가수일 만한 덩어리들(부른 사람 제외) */
 function mains(tk) { const ok = (p) => p.w.length > 1 || /[\u3400-\u9fff가-힣]/.test(p.w), long = (p) => p.t.length > 22 && p.t.split(' ').length > 4; let P = tk.parts.filter((p) => !p.s && !p.f && ok(p)); if (!P.length) P = tk.parts.filter((p) => ok(p) && !p.f); const q = (p) => !!p.q && !long(p); return [...P.filter(q), ...P.filter((p) => !q(p) && !long(p)), ...P.filter(long)]; }

@@ -79,8 +79,11 @@ function drawLy(box, L, o) {
 function drawDeck(box, picks, pick) {
   const k = JSON.stringify(picks.map((x) => [x.title, x.artist])); box.classList.add('deck'); box.style.setProperty('--n', picks.length);
   if (box.dataset.deck !== k) { box.dataset.deck = k; box.replaceChildren(...picks.map((x, i) => { const c = mk(pick ? 'button' : 'div', 'cd'), p = mk('div', 'pic'); c.style.setProperty('--k', i); let h = 0; for (const y of x.title + x.artist) h = (h * 31 + y.codePointAt(0)) % 360; p.style.setProperty('--h', h); p.append(mk('i', '', '♪'), mk('kbd', '', String(i + 1))); c.append(p, mk('b', '', x.title), mk('small', '', x.artist)); if (pick) { c.type = 'button'; c.title = [x.title, x.sub, x.artist].filter(Boolean).join(' / '); c.onclick = () => pick(i, c); } return c; })); }
-  picks.forEach((x, i) => { const p = box.children[i]?.firstChild; if (x.pic && p && !p.querySelector('img')) { const m = mk('img'); m.alt = ''; m.src = x.pic; p.insertBefore(m, p.lastChild); } });
+  picks.forEach((x, i) => { const p = box.children[i]?.firstChild; if (x.pic && p && !p.querySelector('img')) { const m = mk('img'); m.alt = ''; m.src = x.pic; p.insertBefore(m, p.querySelector('kbd')); }
+    const c = box.children[i]; if (c && !!x.heard !== c.classList.contains('ear')) { c.classList.toggle('ear', !!x.heard); if (x.heard) p.append(mk('em', '', '소리로 찾음')); else p.querySelector('em')?.remove(); } });
 }
+/** 카드 묶음 위에 적는 말과 누를 키 */
+const deckSay = (P) => { const i = P.findIndex((x) => x.heard); return i < 0 ? ['이 중에 있나요?', `Ctrl+Alt+1${P.length > 1 ? '~' + P.length : ''}`] : ['소리로 찾았어요', `맞으면 Ctrl+Alt+${i + 1}`]; };
 /** 고른 카드는 커지고 나머지는 내려가며 사라진다 */
 function choose(box, i) { [...box.children].forEach((c, j) => c.classList.add(i == null ? 'bye' : i === j ? 'hit' : 'bye')); }
 function setColors(el, c) { for (const k of ['a', 'al', 'ad', 'ad2', 'dk']) el.style.setProperty('--' + k, c[k]); }
