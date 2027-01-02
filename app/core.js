@@ -54,12 +54,21 @@ function makeOverlay() {
   every(3000, () => { if (!hidden && !moving && view.lines) overlay.setAlwaysOnTop(true, 'screen-saver'); }); // 게임이 맨 앞을 가져가도 다시 위로
 }
 const SIZE = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: Math.min(1200, a.width - 20), height: Math.min(840, a.height - 20) }; }; /* 모양 탭이 딱 들어가는 크기 */
+const MINI = 420; /* 가사를 접었을 때의 폭 */
+/** 설정 창 크기. 가사를 접으면 내용 높이(h)에 맞춘 작은 창이 되고, 펴면 접기 전 크기로 돌아간다 */
+function shape({ fold, h }) {
+  if (!win || win.isDestroyed()) return; const was = keep.fold ?? false; if (!fold && !was) return; if (fold && win.isMaximized()) win.unmaximize();
+  const b = win.getBounds(), a = screen.getDisplayMatching(b).workArea, set = (w, t) => { w = Math.min(w, a.width); t = Math.min(t, a.height); const n = { x: Math.max(a.x, Math.min(b.x, a.x + a.width - w)), y: Math.max(a.y, Math.min(b.y, a.y + a.height - t)), width: w, height: t }; if (['x', 'y', 'width', 'height'].some((k) => n[k] !== b[k])) win.setBounds(n); };
+  if (fold) { if (!was) { cfg.wide = [b.width, b.height]; saveCfg(); } win.setMinimumSize(360, 120); set(was ? b.width : MINI, Math.round(h) + b.height - win.getContentBounds().height); }
+  else { const z = SIZE(), w = cfg.wide || [z.width, z.height]; set(Math.max(900, w[0]), Math.max(600, w[1])); win.setMinimumSize(900, 600); }
+  keep.fold = !!fold;
+}
 const BAR = 44; /* 창 위쪽 띠 높이. settings.css의 --bar와 같아야 한다 */
 function openSettings(intro) {
   if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const ink = artNow.colors.ink; /* 창은 바탕색으로 바로 뜨고, 그 위에 화면이 그려진다 */
-  win = keep.win = new BrowserWindow({ ...SIZE(), minWidth: 900, minHeight: 600, title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
-  win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !keep.opened })) }); keep.opened = true;
+  win = keep.win = new BrowserWindow({ ...SIZE(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  keep.fold = !!cfg.fold; win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !keep.opened })) }); keep.opened = true;
   const w = win, show = () => { if (!w.isDestroyed() && !w.isVisible()) w.show(); }; w.once('ready-to-show', show); setTimeout(show, 700); /* 첫 화면이 그려진 다음에 보여서 빈 창이 번쩍이지 않는다 */
   holdWin(); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
@@ -124,7 +133,7 @@ async function picOf(x) {
 const slim = (r) => ({ id: r.id, title: r.title, artist: r.artist, album: r.album, duration: r.duration, plain: !!r.plain });
 const calls = {
   update,
-  detail, set: change, move: () => moveMode(!moving), moveDone: () => moving && moveMode(false), moveTo, setAdj: (v) => engine.setAdj(+v), nudge: (v) => engine.nudge(+v), adjAll: () => { const a = engine.adj(); change({ lead: Math.max(0, Math.min(3, Math.round((cfg.lead + a) * 10) / 10)) }); engine.setAdj(0); }, act: (k) => act[k]?.(), syncHere: (i) => engine.syncHere(i), fixLine: (i, ko) => engine.fixLine(i, ko),
+  detail, shape, set: change, move: () => moveMode(!moving), moveDone: () => moving && moveMode(false), moveTo, setAdj: (v) => engine.setAdj(+v), nudge: (v) => engine.nudge(+v), adjAll: () => { const a = engine.adj(); change({ lead: Math.max(0, Math.min(3, Math.round((cfg.lead + a) * 10) / 10)) }); engine.setAdj(0); }, act: (k) => act[k]?.(), syncHere: (i) => engine.syncHere(i), fixLine: (i, ko) => engine.fixLine(i, ko),
   choose: (l) => engine.choose(l), paste: (t) => engine.setText(t),
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
   openBrowser: (id) => { const b = browsers().find((x) => x.id === id); clipboard.writeText(`${id}://extensions`); if (b) require('child_process').spawn(b.exe, ['--new-tab'], { detached: true, stdio: 'ignore' }).unref(); return !!b; },

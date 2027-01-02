@@ -34,8 +34,8 @@ function setup() {
   s.append(ol); if (d.linked && !d.extOld) s.append(on(mk('button', '', '돌아가기'), () => { guide = false; refresh(); }));
 }
 function head() {
-  const s = d.song, n = s?.nm, v = d.video, L = v?.list?.length || 0; $('ear').hidden = !(v && v.listening && !s); $('cov').hidden = !(s || d.ask);
-  $('statet').textContent = !v ? '' : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
+  const s = d.song, n = s?.nm, v = d.video, L = v?.list?.length || 0; $('ear').hidden = !(v && ((v.listening && !s) || v.finding)); $('cov').hidden = !(s || d.ask);
+  $('statet').textContent = !v ? '' : v.finding && !v.paused ? '몇 초 지점인지 듣고 있어요' : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
   $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
   ask();
 }
@@ -57,7 +57,21 @@ function ask() {
   a.replaceChildren(t, f, l, g);
 }
 /* 제목 적기 단축키를 눌렀을 때: 묻는 상자가 떠 있으면 거기, 아니면 가사 탭의 찾기 칸 */
-function typeTitle() { const i = $('lostq'); if (i && !$('askbox').hidden) { i.focus(); i.select(); } else { tab('song'); $('q').focus(); $('q').select(); } }
+/* 가사 접기: 노래 정보와 갈래 이름만 남은 작은 창이 된다. 갈래를 누르면 그 아래로 펴지고, 한 번 더 누르면 닫힌다 */
+let shut = kept('shut') !== '0', fitKey = '';
+const open = (t) => { if (document.body.classList.contains('fold')) { shut = false; keep('shut', '0'); } tab(t); shapes(); };
+function shapes() {
+  const B = document.body.classList, was = B.contains('fold'), f = !!d?.cfg.fold && !B.contains('guide'), b = $('fold'); B.toggle('fold', f); B.toggle('shut', f && shut); b.firstChild.textContent = f ? '가사 펴기' : '가사 접기'; b.setAttribute('aria-expanded', String(!f)); fit();
+  if (was === f || !booted) return; lk = ''; lines(); idle(); ink(); ring(); edges(); if (calm.matches) return;
+  for (const e of f ? [$('now'), $('rem')] : [$('lines'), $('rem')]) e.animate([{ opacity: 0, transform: `translateY(${f ? -8 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE_UI });
+}
+/* 접었을 때 창 높이를 내용에 맞춘다 */
+function fit() {
+  const B = document.body.classList, f = B.contains('fold'); let h = 0;
+  if (f) { h = $('bar').offsetHeight + $('stage').offsetHeight + document.querySelector('nav').offsetHeight; if (!shut) { const s = panel(), l = [...s.children].filter((x) => x.offsetParent).at(-1); if (l) h += l.getBoundingClientRect().bottom - s.getBoundingClientRect().top + s.scrollTop + 22; } }
+  const k = f + '|' + Math.ceil(h); if (k === fitKey) return; fitKey = k; call('shape', { fold: f, h: Math.ceil(h) });
+}
+function typeTitle() { const i = $('lostq'); if (i && !$('askbox').hidden) { i.focus(); i.select(); } else { open('song'); $('q').focus(); $('q').select(); } }
 /* 위쪽 띠: 연결 상태, 가사 숨김, 새 버전 */
 function bar() {
   const l = $('link'); l.classList.toggle('on', d.linked && !d.extOld); $('linkt').textContent = d.portFail ? '연결 통로를 쓸 수 없어요' : d.extOld ? '확장을 바꿔야 해요' : d.linked ? '브라우저 연결됨' : d.soon ? '브라우저와 연결하는 중' : '브라우저 기다리는 중'; $('hid').hidden = !d.hidden;
@@ -65,7 +79,7 @@ function bar() {
 const PV = { i: 'p', prev: { ko: '호시가 미치오 테라시테루' }, cur: { ko: '키미토 우타우 코노 요루와', orig: '君と歌うこの夜は', dur: 3.4 }, next: { ko: '마도오 아케테 카제노 나카' }, next2: { ko: '아시타노 코토와 와스레요오' } };
 /* 노래가 없을 때 왼쪽: 지금 고른 모양 미리보기, 또는 영상에 적힌 곡 목록 */
 function idle() {
-  const v = d.video, box = $('idle'), show = !d.song && !document.body.classList.contains('guide'); box.hidden = !show; if (!show) { pvKey = ''; return; }
+  const v = d.video, box = $('idle'), show = !d.song && !/guide|fold/.test(document.body.className); box.hidden = !show; if (!show) { pvKey = ''; return; }
   const ch = v && v.list.filter((c) => c.title).length >= 2 ? v.list : null; $('chw').hidden = !ch; $('pvw').hidden = !!ch;
   $('say').textContent = d.ask || d.lost ? '' : d.note || (!v ? '노래가 나오면 가사가 이 창과 게임 화면에 같이 나옵니다.' : v.paused ? '다시 재생하면 이어서 듣습니다.' : v.medley || ch ? '노래가 시작되면 10초쯤 듣고 찾습니다. 이야기하는 동안에는 가사 없이 기다립니다.' : '10초쯤 듣고 찾습니다. 처음 듣는 노래는 조금 더 걸릴 수 있어요.');
   tips(); if (ch) { pvKey = ''; return chapters(ch, v.ci); }
@@ -149,7 +163,7 @@ function news() {
 }
 function song() {
   news(); pad(); offer(); const s = d.song, a = s?.auto, j = s?.adj || 0; { const A = $('adj'), up = j > (A.was ?? 0); A.was = j; roll(A, (j > 0 ? '+' : j < 0 ? '−' : '') + Math.abs(j).toFixed(1) + '초', up); } $('all').hidden = $('zero').hidden = !j || !s; document.querySelectorAll('.step button').forEach((b) => (b.disabled = !s));
-  $('sync').textContent = !s ? '노래가 나오면 여기서 맞출 수 있습니다.' : a && !a.custom ? (a.text ? `들으면서 맞추고 있습니다. ${Math.min(100, Math.round(a.heard * 100))}% 들었습니다.` : '들리는 대로 받아쓴 가사라 틀릴 수 있습니다.') : s.source === 'title' && !s.exact ? '제목으로 찾았고, 소리로 확인하고 있습니다.' : s.exact ? `${s.sung}줄 중 ${s.exact}줄을 실제 노래에 맞췄습니다.` : d.asr.on ? '노래를 들으면서 줄마다 맞추고 있습니다.' : '줄마다 맞추려면 설정에서 정밀 싱크를 켜세요.';
+  $('sync').textContent = !s ? '노래가 나오면 여기서 맞출 수 있습니다.' : a && !a.custom ? (a.text ? `들으면서 맞추고 있습니다. ${Math.min(100, Math.round(a.heard * 100))}% 들었습니다.` : '들리는 대로 받아쓴 가사라 틀릴 수 있습니다.') : d.video?.finding ? '지금 몇 초 지점인지 소리로 확인하고 있습니다. 확인되면 가사가 나옵니다.' : s.source === 'title' && !s.exact ? '제목으로 찾았습니다.' : s.exact ? `${s.sung}줄 중 ${s.exact}줄을 실제 노래에 맞췄습니다.` : d.asr.on ? '노래를 들으면서 줄마다 맞추고 있습니다.' : '줄마다 맞추려면 설정에서 정밀 싱크를 켜세요.';
   $('prog').hidden = !(a && !a.custom); if (a) $('prog').style.setProperty('--v', Math.min(1, a.heard));
   $('needbox').hidden = $('dot').hidden = !d.need.length; const nk = JSON.stringify(d.need); if ($('need').dataset.k !== nk) { $('need').dataset.k = nk; $('need').replaceChildren(...d.need.map((x) => { const l = mk('li'), b = mk('div', 'btns'); b.append(on(mk('button', 'btn', '네이버에서 찾기'), () => call('web', x.id, 'naver')), on(mk('button', 'btn', '구글에서 찾기'), () => call('web', x.id, 'google'))); l.append(mk('b', '', x.main), mk('small', '', `${x.title} / ${x.artist}`), b); return l; })); }
   const rk = JSON.stringify([d.cands, s?.lyricId]); if (!$('q').value && rk !== resKey) { resKey = rk; results(d.cands, s?.lyricId); }
@@ -177,7 +191,7 @@ let blurAt = 0;
 function live() { document.body.classList.toggle('live', !document.hidden && (document.hasFocus() || Date.now() - blurAt < 12000)); }
 addEventListener('blur', () => { blurAt = Date.now(); setTimeout(live, 12100); }); addEventListener('focus', live); document.addEventListener('visibilitychange', live);
 
-function render() { setup(); head(); lines(); controls(); song(); idle(); bar(); edges(); }
+function render() { setup(); shapes(); head(); lines(); controls(); song(); idle(); bar(); edges(); fit(); }
 async function tick() {
   const r = await call('detail'); if (!r) return; const j = JSON.stringify(r); if (j === lastJ) return; lastJ = j; d = r; render();
   if (!booted) { booted = true; first(); }
@@ -201,13 +215,13 @@ async function land() {
   w.animate([{ transform: 'none' }, { transform: `translate(${(to.left - from.left).toFixed(2)}px,${(to.top + to.height / 2 - from.top - (from.height * k) / 2).toFixed(2)}px) scale(${k.toFixed(4)})` }], { duration: 540, easing: EASE_UI, fill: 'forwards' }).finished.then(done, done);
 }
 
-document.querySelectorAll('nav button').forEach((b, i, all) => { b.onclick = () => tab(b.dataset.t); b.onkeydown = (e) => { const m = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!m) return; e.preventDefault(); tab(all[(i + m + all.length) % all.length].dataset.t, true); }; });
+document.querySelectorAll('nav button').forEach((b, i, all) => { b.onclick = () => { if (!document.body.classList.contains('fold')) return tab(b.dataset.t); if (!shut && b.getAttribute('aria-selected') === 'true') { shut = true; keep('shut', '1'); shapes(); } else open(b.dataset.t); }; b.onkeydown = (e) => { const m = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!m) return; e.preventDefault(); open(all[(i + m + all.length) % all.length].dataset.t); all[(i + m + all.length) % all.length].focus(); }; }); $('fold').onclick = () => set({ fold: !d.cfg.fold }); new ResizeObserver(() => fit()).observe($('stage')); for (const x of document.querySelectorAll('#rem section>*')) new ResizeObserver(() => fit()).observe(x);
 for (const g of document.querySelectorAll('.seg')) { const w = mk('i'), t = mk('i', 'mv'); w.setAttribute('aria-hidden', 'true'); w.append(t); g.style.setProperty('--n', g.children.length); g.prepend(w); } $('ink').className = 'mv';
 document.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => set({ [b.dataset.sw]: ((v) => (v === 'true' ? true : v === 'false' ? false : v))(b.getAttribute('aria-checked') === 'true' ? b.dataset.off : b.dataset.on) })));
 document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; set({ [b.parentElement.dataset.k]: v }); }));
 document.querySelectorAll('[data-r]').forEach((i) => (i.oninput = () => { i.nextElementSibling.textContent = unit(i); fillOf(i); call('set', { [i.dataset.r]: +i.value }); }));
 $('dsp').onchange = (e) => set({ display: +e.target.value }); document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => call('nudge', +b.dataset.n).then(refresh))); $('zero').onclick = () => call('setAdj', 0).then(refresh); $('all').onclick = () => call('adjAll').then(refresh);
-$('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set({ x: 50, y: 50 }); $('hid').onclick = () => act('toggle'); $('new').onclick = () => { tab('etc'); panel().scrollTop = 0; edges(); $('up').focus({ preventScroll: true }); };
+$('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set({ x: 50, y: 50 }); $('hid').onclick = () => act('toggle'); $('new').onclick = () => { open('etc'); panel().scrollTop = 0; edges(); $('up').focus({ preventScroll: true }); };
 { const p = $('pad'), go = (e) => { const r = p.getBoundingClientRect(), x = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width - 0.17) / 0.66 * 100)), y = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height - 0.075) / 0.85 * 100)); const q = { x: Math.abs(x - 50) < 3 ? 50 : Math.round(x), y: Math.abs(y - 50) < 3 ? 50 : Math.round(y) }; p.firstChild.style.left = q.x * 0.66 + '%'; p.firstChild.style.top = q.y * 0.85 + '%'; call('set', q); };
   p.onpointerdown = (e) => { p.hold = true; p.classList.add('hold'); p.setPointerCapture(e.pointerId); go(e); }; p.onpointermove = (e) => p.hold && go(e); p.onpointerup = p.onpointercancel = () => { p.hold = false; p.classList.remove('hold'); };
   p.onkeydown = (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); const c = d.cfg, lim = (v) => Math.max(0, Math.min(100, v)); set({ x: lim(c.x + m[0]), y: lim(c.y + m[1]) }); }; }

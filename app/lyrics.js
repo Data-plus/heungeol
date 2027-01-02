@@ -1,11 +1,12 @@
 // LRCLIB(무료 공개 가사 DB)에서 싱크 가사를 찾고 고른다
+const { clean } = require('./kanji');
 const { sim, parseTitle, tokens, mains, korean, tidy, hasArtist, artNames, trackNames, evidence, queries, names, word } = require('./title');
 const { Crowd } = require('./crowd');
 const { isJapanese } = require('./reading');
 const BASE = 'https://lrclib.net/api';
 const UA = { 'User-Agent': 'Heungeol/1.0 (personal karaoke overlay)' };
 
-function parseLrc(txt) {
+function parseLrc(txt) { txt = clean(txt || '');
   const out = []; let shift = 0;
   for (const raw of (txt || '').split(/\r?\n/)) {
     const off = raw.match(/^\[offset:\s*([+-]?\d+)\]/i); if (off) { shift = -off[1] / 1000; continue; }

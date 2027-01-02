@@ -1,4 +1,5 @@
 // 일본어 가사 → 한글 독음. 형태소 분석(ipadic)으로 한자 읽기를 얻고, 노래 박자(모라)에 맞춰 적는다.
+const { clean, plain, fill } = require('./kanji');
 const path = require('path');
 const kuromoji = require('@sglkc/kuromoji');
 
@@ -71,7 +72,7 @@ function mergeReading(tk) {
 
 const NUM = { '0': 'ゼロ', '1': 'イチ', '2': 'ニ', '3': 'サン', '4': 'ヨン', '5': 'ゴ', '6': 'ロク', '7': 'ナナ', '8': 'ハチ', '9': 'キュウ' };
 // 사전 기본값이 노래에서 거의 안 쓰는 읽기일 때만 바로잡는다
-const LYRIC_FIX = { 紅蓮華: 'グレンゲ', 乃: 'ノ', 閃: 'セン', 煌: 'キラ', 刹那: 'セツナ', 聖: 'セイ', 創聖: 'ソウセイ', 晴レ: 'ハレ', 前世: 'ゼンセ', 経て: 'ヘテ', 後: 'アト', 昏: 'クラ', 一人: 'ヒトリ', 二人: 'フタリ', 独り: 'ヒトリ', 大人: 'オトナ', 二十歳: 'ハタチ', 今日: 'キョー',  明日: 'アシタ', 私: 'ワタシ', 昨日: 'キノウ', 何処: 'ドコ', 何時: 'イツ', 何故: 'ナゼ', 貴方: 'アナタ', 貴女: 'アナタ', 此処: 'ココ', 其処: 'ソコ', 未だ: 'マダ', 永遠: 'エイエン', 瞬間: 'シュンカン', 理由: 'リユウ', 身体: 'カラダ', 躰: 'カラダ', 微笑み: 'ホホエミ', 想い: 'オモイ', 想: 'オモ', 逢: 'ア', 哀しみ: 'カナシミ', 唄: 'ウタ', 詩: 'ウタ', 煌めき: 'キラメキ', 煌めく: 'キラメク' };
+const LYRIC_FIX = { 紅蓮華: 'グレンゲ', 揺蕩: 'タユタ', 鬱雑: 'ウザ', 屹度: 'キット', 苛立: 'イラダ', 其方: 'ソッチ', 此方: 'コッチ', 枯草: 'カレクサ', 乃: 'ノ', 閃: 'セン', 煌: 'キラ', 刹那: 'セツナ', 聖: 'セイ', 創聖: 'ソウセイ', 晴レ: 'ハレ', 前世: 'ゼンセ', 経て: 'ヘテ', 後: 'アト', 昏: 'クラ', 一人: 'ヒトリ', 二人: 'フタリ', 独り: 'ヒトリ', 大人: 'オトナ', 二十歳: 'ハタチ', 今日: 'キョー',  明日: 'アシタ', 私: 'ワタシ', 昨日: 'キノウ', 何処: 'ドコ', 何時: 'イツ', 何故: 'ナゼ', 貴方: 'アナタ', 貴女: 'アナタ', 此処: 'ココ', 其処: 'ソコ', 未だ: 'マダ', 永遠: 'エイエン', 瞬間: 'シュンカン', 理由: 'リユウ', 身体: 'カラダ', 躰: 'カラダ', 微笑み: 'ホホエミ', 想い: 'オモイ', 想: 'オモ', 逢: 'ア', 哀しみ: 'カナシミ', 唄: 'ウタ', 詩: 'ウタ', 煌めき: 'キラメキ', 煌めく: 'キラメク' };
 
 class Reader {
   constructor() { this.tk = null; this.longStyle = 'vowel'; this.words = {}; }
@@ -87,7 +88,7 @@ class Reader {
     if (!isJapanese(line) && !KANJI.test(line)) return line;
     // 運命(さだめ) 처럼 가사에 읽기가 적혀 있으면 그걸 따른다
     const fixed = []; const mark = (txt) => { fixed.push(txt); return ` \ue000${String.fromCharCode(0xe100 + fixed.length - 1)} `; };
-    let s = line.normalize('NFKC').replace(/([\u3400-\u9fff々]+)[(（]([\u3041-\u3096\u30a1-\u30faー]+)[)）]/g,
+    let s = plain(clean(line)).normalize('NFKC').replace(/([\u3400-\u9fff々]+)[(（]([\u3041-\u3096\u30a1-\u30faー]+)[)）]/g,
       (m, kj, kn) => (kn.length <= kj.length * 4 ? mark(kataToHangul(toKata(kn), this.longStyle)) : m));
     for (const w of Object.keys(this.words).sort((a, b) => b.length - a.length)) {
       if (w && s.includes(w)) { const v = this.words[w]; s = s.split(w).join(mark(KANA.test(v) ? kataToHangul(toKata(v), this.longStyle) : v)); }
@@ -97,21 +98,24 @@ class Reader {
       if (!part) return '';
       if (part[0] === '\ue000') return fixed[part.charCodeAt(1) - 0xe100];
       if (/^\s+$/.test(part)) return ' ';
-      const t0 = this.tk.tokenize(part)[0];
+      const t0 = this._tok(part)[0];
       return (/助詞|助動詞|記号/.test(t0?.pos || '') ? '\ue001' : '') + this._segment(part);
-    }).join('').replace(/ *\ue001/g, (m, at, all) => (marked ? '' : m.replace('\ue001', ''))).replace(/ {2,}/g, ' ').replace(/ ([,.!?、。」』)])/g, '$1').trim();
+    }).join('').replace(/ *\ue001/g, (m, at, all) => (marked ? '' : m.replace('\ue001', ''))).replace(/ {2,}/g, ' ').replace(/ ([,.!?、。」』)])/g, '$1').replace(/"\s*([^"]*?)\s*"/g, '"$1"').trim();
   }
 
   /** [{s: 표기, k: 가나}] — 받아쓴 글자와 시각을 낱말 단위로 잇는 데 쓴다 */
-  parts(text) { return this.tk.tokenize(text).map((t) => ({ s: t.surface_form, k: t.surface_form === '君' ? 'キミ' : LYRIC_FIX[t.surface_form] || mergeReading(t) })); }
+  parts(text) { const T = this._tok(text); return T.map((t, i) => ({ s: t.surface_form, k: t.surface_form === '君' ? 'キミ' : LYRIC_FIX[t.surface_form] || this._yomi(T, i) })); }
+  _tok(text) { const s = plain(clean(text)); try { return this.tk.tokenize(s); } catch { return [{ surface_form: s, reading: '*', pos: '', pos_detail_1: '', word_type: 'UNKNOWN' }]; } } // 한 줄을 못 읽어도 노래 전체가 멈추지 않게
+  /** i번째 낱말의 가나 읽기. 사전에 없는 글자는 보충표로 채운다 */
+  _yomi(T, i) { const k = mergeReading(T[i]); return /[\u3400-\u9fff々]/.test(k) ? fill(k, T.slice(i + 1, i + 4).map((t) => t.surface_form).join(''), T.slice(Math.max(0, i - 2), i).map((t) => t.surface_form).join(''), (c) => { const r = this.tk.tokenize(c)[0]; const y = mergeReading(r); return KANJI.test(y) ? '' : y; }) : k; }
   // 소리 비교용: 가나 발음만 이어 붙인다
   kana(line) {
     const s = line.normalize('NFKC').replace(/([\u3400-\u9fff々]+)[(（]([\u3041-\u3096\u30a1-\u30faー]+)[)）]/g, '$2');
-    return this.tk.tokenize(s).map((t) => (t.surface_form === '君' ? 'キミ' : null) || LYRIC_FIX[t.surface_form] || mergeReading(t)).join('');
+    const T = this._tok(s); return T.map((t, i) => (t.surface_form === '君' ? 'キミ' : null) || LYRIC_FIX[t.surface_form] || this._yomi(T, i)).join('');
   }
 
   _segment(text) {
-    const toks = this.tk.tokenize(text);
+    const toks = this._tok(text);
     const chunks = []; let prev = null;
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i]; let k;
@@ -122,7 +126,7 @@ class Reader {
       else if (/^\d$/.test(t.surface_form)) k = NUM[t.surface_form];
       else if (t.pos === '助動詞' && t.surface_form === 'う') k = 'ー';
       else if (t.surface_form === '君' && prev?.pos_detail_1 !== '固有名詞') k = 'キミ';
-      else k = mergeReading(t);
+      else k = this._yomi(toks, i);
       const sym = t.pos === '記号' && !KANA.test(t.surface_form) && !/[ー〜～]/.test(t.surface_form);
       const glue = !prev || t.pos === '助詞' || t.pos === '助動詞' || sym ||
         (t.pos === '名詞' ? (t.pos_detail_1 === '接尾' && prev.pos === '名詞') || (t.pos_detail_1 === '非自立' && /^[のん]$/.test(t.surface_form)) : /接尾|非自立/.test(t.pos_detail_1)) ||

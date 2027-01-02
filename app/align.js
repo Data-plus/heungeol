@@ -101,16 +101,17 @@ const EARLY = 0.4; // 사람이 찍은 싱크 가사는 실제 노래보다 평�
 /**
  * 사람이 찍은 줄 시각을 실제로 들린 시각으로 고친다.
  * lines: [{t, text, kana}] → [{t(노래가 시작되는 때), end, ok, kf}]  ok=소리로 확인한 줄, kf=글자별 진행
+ * hint: 사람이 "지금 이 줄"로 알려 준 밀린 정도(초)
  * loose: 커버·라이브처럼 전주 길이나 구성이 원곡과 다른 경우. 밀린 정도를 구간마다 따로 보고, 부르지 않은 줄은 skip으로 표시한다
  */
-function refine(lines, heard, dur, loose = false) {
+function refine(lines, heard, dur, loose = false, hint = null) {
   const plain = lines.map((l) => ({ t: l.t + EARLY, ok: false })); const idx = lines.map((l, i) => (l.text ? i : -1)).filter((i) => i >= 0);
   const src = idx.map((i) => lines[i]); if (!heard.length || src.length < 3) return { lines: plain, shift: EARLY, n: 0 };
   const a = heard[0].t0 - 1, b = heard[heard.length - 1].t1 + 1;
   // 1) 가사 전체가 크게 밀려 있는지
   const all0 = align(src, heard, dur).map((x, i) => (x.t != null && x.conf > 0.6 ? x.t - src[i].t : null)), free = all0.filter((x) => x != null);
-  const gs = loose ? shifts(src, heard) : null; if (loose && !gs) return { lines: plain, shift: EARLY, n: 0 };
-  let g = 0; if (!loose && free.length >= 3) { const m = mid(free); if (mid(free.map((x) => Math.abs(x - m))) < 0.5 && Math.abs(m) > 1) g = m; }
+  const gs = loose ? shifts(src, heard) || (hint != null ? src.map(() => hint) : null) : null; if (loose && !gs) return { lines: plain, shift: EARLY, n: 0 };
+  let g = 0; if (!loose && free.length >= 3) { const m = mid(free); if (mid(free.map((x) => Math.abs(x - m))) < 0.5 && Math.abs(m) > 1) g = m; } if (!loose && !g && Math.abs(hint || 0) > 1) g = hint;
   // 2) 제 위치 근처에서 줄별로 다시 짝짓기
   const base = (i) => (gs ? gs[i] : g || EARLY), al = align(src, heard, dur, src.map((l, i) => l.t + base(i)));
   const cand = al.map((x, i) => (x.t != null && x.conf >= 0.5 && x.k0 <= 3 ? x.t - src[i].t : null)); const ds = cand.filter((x) => x != null); if (ds.length < 2) return { lines: plain, shift: EARLY, n: 0 };

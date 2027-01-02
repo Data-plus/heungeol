@@ -1,7 +1,7 @@
 // 지금 무슨 노래의 몇 초인지 판단하는 핵심. 화면·네트워크와 분리해 두어 단독 테스트가 가능하다.
 const { EventEmitter } = require('events');
-const { parseTitle, parseTimestamps, isMedley, isSongList, workOf, sim, songKey, tokens, mains, names } = require('./title');
-const { parseLrc, mergeLrc } = require('./lyrics');
+const { parseTitle, parseTimestamps, isMedley, isSongList, workOf, sim, songKey, tokens, mains, names, artNames } = require('./title');
+const { parseLrc, mergeLrc, alike } = require('./lyrics');
 const { isJapanese } = require('./reading');
 const { align, fill, refine, spoken, morae, EARLY } = require('./align');
 const { pickLyrics } = require('./page-lyrics');
@@ -27,17 +27,22 @@ class Engine extends EventEmitter {
     }
     if (!this.vid || this.vid.id !== s.videoId) return this._load(s);
     if (s.title && s.title !== this.vid.title) { this._meta(s); if (!this.seg && !this.ask) { this.epoch++; this.busy = false; this.looks = new Map(); this._begin(); } }
-    if (!this.vid.duration && s.duration) this._meta(s);
+    if (!this.vid.duration && s.duration) this._sized(s);
     if (Math.abs(this.pos() - before) > 1.5) this._seeked();
   }
   pos() {
     const s = this.st; if (!s) return 0;
     return s.paused || s.ad || s.buffering ? s.t : s.t + ((this.now() - s.at) / 1000) * (s.rate || 1);
   }
+  /** 영상 길이가 늦게 알려졌을 때 */
+  _sized(s) {
+    const was = this.vid.medley; this._meta(s); const r = this.seg?.raw; if (r && !this.vid.medley && r.from === 0) { r.to = this.vid.duration; if (r.ear) r.edur = this.vid.duration; this.store.save(); }
+    if (this.vid.medley && !was) { this.epoch++; this.busy = false; if (r && r.source === 'title' && !r.pin) { this.rec.segments = this.rec.segments.filter((x) => x !== r); this._closeSeg(); } if (this.ask?.c.guess) this.ask = null; this.guess = []; this.nextRec = this.now() + 300; } // 한 곡인 줄 알았는데 긴 모음 영상
+  }
   _meta(s) {
     const chapters = s.chapters?.length >= 3 ? s.chapters : parseTimestamps(s.description);
     this.vid = { id: s.videoId, title: s.title, channel: s.channel, duration: s.duration, chapters, desc: s.description || '' };
-    this.vid.medley = isMedley(this.vid); const k = tokens(s.title, s.channel); this.vid.cover = k.cover; this.vid.music = k.music; this.vid.songs = isSongList(this.vid);
+    this.vid.medley = isMedley(this.vid); const k = tokens(s.title, s.channel); this.vid.cover = k.cover; this.vid.music = k.music; this.vid.live = /\blive\b|라이브|ライブ|콘서트|공연|直播|弾き語り/i.test((s.title || '').normalize('NFKC')); this.vid.songs = isSongList(this.vid);
   }
   _load(s) {
     this.epoch++; this.busy = false; this._closeSeg(); this.ask = null; this.note = null; this.misses = 0; this.looks = new Map(); this.askedCh = null; /* busy를 풀지 않으면 앞 영상에서 듣던 중에 넘어왔을 때 영영 듣지 않는다 */
@@ -55,7 +60,7 @@ class Engine extends EventEmitter {
     try {
       const found = await this.lyrics.lookup(this.vid.title, { upper: this.vid.duration, channel: this.vid.channel, desc: this.vid.desc });
       if (ep !== this.epoch || this.seg) return; this.looked = true;
-      const p = { from: 0, to: this.vid.duration, offset: 0, source: 'title', verified: 0 }, text = found[0]?.plain && !found[0].guess ? found.shift() : null;
+      const p = { from: 0, to: this.vid.duration || 1e9, offset: 0, source: 'title', verified: 0 }, text = found[0]?.plain && !found[0].guess ? found.shift() : null;
       this.cands = found; this.guess = found.filter((x) => x.guess);
       if (found[0]?.conf >= 0.82 && !found[0].guess) { this._merge(found); this._setSeg(p, found[0]); }
       else if (text && this.autoOn) { // 시각 없는 가사만 있는 곡: 소리를 들으면서 줄마다 시각을 만든다
@@ -70,7 +75,7 @@ class Engine extends EventEmitter {
 
   // ── 구간 ──
   _useLearned() {
-    const t = this.pos();
+    const t = this.pos(); if (!this.vid.medley) for (const x of this.rec.segments) if (x.from === 0 && x.to <= 1) x.to = this.vid.duration || 1e9; /* 1.4.1이 영상 길이를 0으로 저장한 구간 */
     const s = this.rec.segments.find((x) => t >= x.from - 0.3 && t < x.to);
     if (!s) return false;
     if (this.seg?.raw === s) return true;
@@ -112,15 +117,15 @@ class Engine extends EventEmitter {
   _lines(lrc) {
     const r = this.seg.raw, D = this.store.data, id = r.lyricId; this.seg.lrc = lrc;
     if (id && !noDb(id) && lrc && !D.customLrc[id]) D.lrc[id] = lrc; // 다음엔 바로 뜨도록 보관
-    const ls = parseLrc(lrc).map((l) => ({ ...l, kana: l.text ? this.reader.kana(l.text) : '' })); const f = refine(ls, this._heard(r), this._dur(r), !!r.ear), on = (_, i) => !f.lines[i].skip; this._show(ls.filter(on), { ...f, lines: f.lines.filter(on) });
+    const ls = parseLrc(lrc).map((l) => ({ ...l, kana: l.text ? this.reader.kana(l.text) : '' })); const f = refine(ls, this._heard(r), this._dur(r), !!r.ear, r.pin ? -this.adj() : null), on = (_, i) => !f.lines[i].skip; this._show(ls.filter(on), { ...f, lines: f.lines.filter(on) });
   }
   _show(ls, f) {
     const fix = this.store.data.lineFix[this.seg.raw.lyricId] || {}, ja = ls.some((l) => isJapanese(l.text)) || ls.some((l) => /[\u3400-\u9fff]/.test(l.text));
     const rate = []; f.lines.forEach((x, i) => { if (x.end) rate.push((x.end - x.t) / Math.max(2, morae(ls[i].kana).length)); }); rate.sort((a, b) => a - b);
     this.seg.pace = Math.max(0.1, Math.min(0.4, rate.length > 2 ? rate[rate.length >> 1] : 0.2)); this.seg.exact = f.lines.filter((x) => x.ok).length; this.seg.sung = ls.filter((l) => l.text).length;
-    this.seg.lines = ls.map((l, i) => ({ t: Math.round(f.lines[i].t * 100) / 100, end: f.lines[i].end, kf: f.lines[i].kf, n: morae(l.kana || '').length, orig: l.text, ko: l.text && ja ? fix[l.text] || this.reader.read(l.text) : l.text, fixed: !!fix[l.text] }));
+    this.seg.lines = ls.map((l, i) => ({ t: Math.round(f.lines[i].t * 100) / 100, ok: !!f.lines[i].ok, end: f.lines[i].end, kf: f.lines[i].kf, n: morae(l.kana || '').length, orig: l.text, ko: l.text && ja ? fix[l.text] || this.reader.read(l.text) : l.text, fixed: !!fix[l.text] }));
     this.seg.wides = widths(this.seg.lines.map((l) => (l.orig ? l.ko : '')));
-    this.seg.dual = this.seg.lines.some((l) => l.orig && l.orig !== l.ko); this.last = '';
+    this.seg.dual = this.seg.lines.some((l) => l.orig && l.orig !== l.ko); this.last = ''; this._hold();
   }
   // ── 시각 없는 가사를 소리에 맞추기 ──
   // 글자(plain)와 지금까지 들은 것(heard)으로 줄별 시각을 계산한다. 들을수록 정확해진다.
@@ -165,7 +170,7 @@ class Engine extends EventEmitter {
     this.store.save(); if (this.seg?.raw !== raw) return;
     if (free) return this._build();
     const had = this.seg.exact; this._lines(this.seg.lrc); if (!raw.ear) await this._check(raw); else if (!had && this.seg.exact) this._say('노랫소리에 싱크를 맞췄어요', 2500);
-    const got = h.s.reduce((a, y) => a + y[1] - y[0], 0); if (raw.ear && got > 300 && !this.seg?.exact && this.seg) { this.seg.deaf = true; this._say('노랫소리로는 싱크를 맞추지 못했어요. 밀리면 Ctrl+Alt+←/→', 7000); }
+    const got = h.s.reduce((a, y) => a + y[1] - y[0], 0); if (raw.ear && got > Math.min(300, Math.max(120, this._dur(raw) * 0.75)) && !this.seg?.exact && this.seg) { this.seg.deaf = raw.deaf = true; this._say('노랫소리로는 싱크를 맞추지 못했어요. 밀리면 Ctrl+Alt+←/→', 7000); }
     else if (!raw.ear && got > 70 && !this.seg?.exact) { raw.noFit = true; this.emit('log', '이 곡은 소리로 줄을 맞추지 못함'); }
   }
   // 싱크가 크게 틀린 가사 걸러내기: 실제로 들린 시각과 비교해서 더 잘 맞는 가사로 교체
@@ -188,7 +193,7 @@ class Engine extends EventEmitter {
     if (!this.vid) return 0; if (parseLrc(text).length >= 4) return this.pasteLrc(text) ? parseLrc(text).length : 0;
     const got = pickLyrics(text, this.reader); if (!got) return 0;
     let r = this.seg?.raw;
-    if (!r) { this._setSeg({ from: this.vid.medley ? this.pos() : 0, to: this.vid.medley ? this.pos() + 0.5 : this.vid.duration, offset: 0, source: 'title', verified: 0 }, { id: 'shz-v' + this.vid.id, title: this.vid.title, artist: this.vid.channel, lrc: '', duration: this.vid.duration }); r = this.seg.raw; }
+    if (!r) { this._setSeg({ from: this.vid.medley ? this.pos() : 0, to: this.vid.medley ? this.pos() + 0.5 : this.vid.duration || 1e9, offset: 0, source: 'title', verified: 0 }, { id: 'shz-v' + this.vid.id, title: this.vid.title, artist: this.vid.channel, lrc: '', duration: this.vid.duration }); r = this.seg.raw; }
     if (!noDb(r.lyricId)) { r.lyricId = 'shz-' + (r.shz || r.key); }
     const D = this.store.data; delete D.customLrc[r.lyricId]; D.plain[r.lyricId] = got.lines.join('\n'); if (got.read) D.lineFix[r.lyricId] = { ...D.lineFix[r.lyricId], ...got.fix };
     const k = D.known[r.key]; if (k) k.lyricId = r.lyricId;
@@ -228,7 +233,7 @@ class Engine extends EventEmitter {
         r.seen = t;
         if (t >= r.to) {
           if (!this._useLearned() || this.seg?.raw === r) {
-            const end = r.offset + (r.ear ? r.edur : r.ldur || 240);
+            const end = r.offset + Math.max(r.ear ? r.edur : 0, (r.ldur || 240) - Math.min(0, this.adj()));
             const chap = this.vid.chapters.find((c) => c.start > r.from + 5 && c.start <= t && c.start > r.to - 3);
             if (t < end && !chap && this.vid.medley) r.to = t + 0.5; // 들은 만큼 구간을 늘려 간다
             else if (this.vid.medley) { this._closeSeg(); this.misses = 0; this.nextRec = this.now() + 500; }
@@ -260,7 +265,7 @@ class Engine extends EventEmitter {
       if (ep !== this.epoch) return;
       if (!cap || cap.videoId !== this.vid.id) { wait = this.eager ? 1 : 5; return; } got = true;
       const full = cap.pcm, x0 = cap.t; if (long) { const cut = Math.max(0, full.length - SAMPLE_SEC * 32000) & ~1; cap.pcm = full.subarray(cut); cap.t += cut / 32000; }
-      const sure = long && was && !!was.ear && (this.vid.cover || this.seg?.exact > 0) || long && was && was.verified >= 2 && was.to - this.pos() > 2 && Math.abs(was.to - (was.seen || 0)) > 3; // 이미 배운 구간이면 곡 확인은 건너뛴다
+      /* 라이브는 첫 몇 초가 함성일 때가 많아서, 위치를 찾을 때까지 몇 번 더 인식해 본다 */ const sure = long && was && !!was.ear && ((this.vid.cover && !this.vid.live) || this.seg?.exact > 0 || this.no >= 6) || long && was && !was.ear && was.verified >= 2 && was.to - this.pos() > 2 && Math.abs(was.to - (was.seen || 0)) > 3; // 이미 배운 구간이면 곡 확인은 건너뛴다
       const hit = sure ? { status: 'known' } : await this.recognize(cap.pcm);
       const keep = () => { if (long && was && this.seg?.raw === was) this._listen(was, full, x0 - was.offset).catch((e) => this.emit('log', String(e))); };
       if (ep !== this.epoch) return; if (sure) { keep(); wait = 0.1; return; }
@@ -272,8 +277,8 @@ class Engine extends EventEmitter {
       else if (hit.status === 'silent') wait = 2;
       else {
         this.misses++; if (hit.status === 'nomatch') this.no++; wait = Math.min(30, 2 + this.misses * 3);
-        const q = this.seg?.raw; if (q && q.source === 'title' && !q.ear && q.verified < 2 && this.autoOn && this.no >= (this.vid.cover ? 1 : 3)) this._byEar(q);
-        if (this.seg) { keep(); wait = this._wantAsr() ? 0.1 : this.vid.medley ? (this.misses < 3 ? 1 : this.checkGap) : this.seg.raw.verified ? this.checkGap : Math.min(20, this.misses * 3); if (!this.vid.medley && this.no >= 3) { this.seg.raw.verified = 2; if (this.seg.raw.source === 'title' && !this.seg.raw.ear) this._say(this.autoOn ? '소리로는 싱크 확인이 안 되는 영상이에요. 밀리면 Ctrl+Alt+←/→' : '음원이 아니라 싱크 확인이 안 돼요. 설정에서 정밀 싱크를 켜면 노랫소리로 맞춰요', 7000); } }
+        const q = this.seg?.raw; if (q && q.source === 'title' && !q.ear && q.verified < 2) { if (this.autoOn) { if (this.no >= (this.vid.cover || this.vid.live ? 1 : 3) || this.misses >= 6) this._byEar(q); } else if (this.no >= 3 || this.misses >= 6) q.blind = true; }
+        if (this.seg) { keep(); wait = this._wantAsr() ? 0.1 : hit.status === 'nomatch' && !this._placed() ? 1 : this.vid.medley ? (this.misses < 3 ? 1 : this.checkGap) : this.seg.raw.verified ? this.checkGap : Math.min(20, this.misses * 3); if (!this.vid.medley && this.no >= 3) { this.seg.raw.verified = 2; if (this.seg.raw.source === 'title' && !this.seg.raw.ear) this._say(this.autoOn ? '소리로는 싱크 확인이 안 되는 영상이에요. 밀리면 Ctrl+Alt+←/→' : '음원이 아니라 싱크 확인이 안 돼요. 설정에서 정밀 싱크를 켜면 노랫소리로 맞춰요', 7000); } }
         else if (!this._fromTitle() && this.misses >= (this.vid.cover ? 1 : 2)) await this._fromChapter();
         if (!this.seg && !this.ask && ep === this.epoch) wait = this._eager() ? 0.5 : Math.min(wait, this.misses > 6 ? 30 : 15);
       }
@@ -286,8 +291,9 @@ class Engine extends EventEmitter {
     const r = this.seg?.raw;
     const same = r && (r.key === songKey(hit.title, hit.artist) || r.shz === hit.key || (sim(r.title, hit.title) > 0.8 && sim(r.artist, hit.artist) > 0.4)
       || (!this.vid.medley && sim(this.vid.title, hit.title) >= 0.72));
-    if (same) return this._calibrate(hit, ep);
-    if (r && !this.vid.medley) { // 제목으로 찾은 곡과 소리가 다르다 → 두 번 연속이면 물어본다
+    if (same) { const wait = await this._calibrate(hit, ep); this._hold(); return wait; }
+    if (r && !this.vid.medley && r.source === 'title' && (variant(r, hit) || await this._alike(hit))) { if (ep !== this.epoch) return 1; const pin = r.pin, w = await this._propose(hit, ep, true); if (this.seg && this.seg.raw !== r) this.rec.segments = this.rec.segments.filter((x) => x !== r); if (pin && this.seg && this.seg.raw !== r) { this.seg.raw.pin = { ...pin, hit: false }; this._hold(); } return w; } // 라이브나 다른 표기: 묻지 않고 그 버전으로 바꾼다
+    if (ep !== this.epoch) return 1; if (r && !this.vid.medley) { // 제목으로 찾은 곡과 소리가 다르다 → 두 번 연속이면 물어본다
       if (this.wrong !== hit.key) { this.wrong = hit.key; return 2; }
       this.vid.medley = true; r.heard ??= hit.at - 8; // 한 곡인 줄 알았는데 다른 곡이 이어지는 영상
     }
@@ -295,7 +301,7 @@ class Engine extends EventEmitter {
   }
 
   async _calibrate(hit, ep) {
-    const r = this.seg.raw; if (r.ear) { if (this.seg.exact) return 20; delete r.ear; } /* 이미 노랫소리로 맞췄으면 그대로 둔다 */
+    const r = this.seg.raw; if (r.ear) { if (this.seg.exact || r.mis) return 20; delete r.ear; } /* 이미 노랫소리로 맞췄으면 그대로 둔다 */
     r.shz = hit.key; if (!r.st) { Object.assign(r, { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }); this._name(r); } if (Math.abs(hit.videoOffset - r.offset) < 1) r.heard = hit.at + SAMPLE_SEC;
     if (r.source === 'manual') { r.verified = 2; return 20; }
     if (!r.adur) {
@@ -304,7 +310,7 @@ class Engine extends EventEmitter {
         const alt = (await this.lyrics.find([{ title: hit.title, artist: hit.artist, w: 1 }, { title: r.title, artist: r.artist, w: 1 }], { duration: r.adur }))
           .find((x) => Math.abs(x.duration - r.adur) <= 3 && x.conf > 0.6);
         if (ep !== this.epoch || this.seg?.raw !== r) return 2;
-        if (!alt) { r.verified = 2; this.store.save(); return 20; } // 바꿀 가사가 없으면 영상 길이 기준 싱크를 유지
+        if (!alt) { r.verified = 2; if (this.autoOn && !this.vid.medley && Math.abs((r.ldur || 0) - this.vid.duration) > 3) { r.mis = true; this._byEar(r); } else r.sure = true; this.store.save(); return 20; } // 바꿀 가사가 없다: 가사가 이 영상 길이에 맞으면 그대로 쓰고, 아니면 노랫소리로 맞춘다
         Object.assign(r, { lyricId: alt.id, ldur: alt.duration, title: alt.title, artist: alt.artist });
         this._lines(this.store.data.customLrc[alt.id] || alt.lrc);
       }
@@ -316,7 +322,7 @@ class Engine extends EventEmitter {
       this.drift = null;
       if (this.vid.medley) {
         const cut = this._boundary(r, hit);
-        r.to = cut; const n = { ...r, from: cut, to: hit.at + 1, offset: hit.videoOffset, verified: 1, heard: hit.at + SAMPLE_SEC };
+        r.to = cut; const n = { ...r, from: cut, to: hit.at + 1, offset: hit.videoOffset, verified: 1, heard: hit.at + SAMPLE_SEC }; delete n.pin; if (Math.abs(n.adj || 0) > 5) delete n.adj;
         this._remember(n); this.seg = { raw: n, lines: this.seg.lines };
       } else { r.offset = hit.videoOffset; r.verified = 1; this.store.save(); }
       return 15;
@@ -330,7 +336,9 @@ class Engine extends EventEmitter {
     return hit.videoOffset >= lo - 3 && hit.videoOffset <= hi ? Math.max(lo - 3, hit.videoOffset) : (lo + hi) / 2;
   }
 
-  async _propose(hit, ep) {
+  /** 소리로 찾은 곡이 지금 띄운 곡과 가사가 같은지(제목이나 가수 표기만 다른 경우) */
+  async _alike(hit) { const a = this.seg?.lrc; if (!a) return false; const l = await this.lyrics.find([{ title: hit.title, artist: hit.artist, w: 1 }], {}).catch(() => []); return l.slice(0, 4).some((x) => x.conf >= 0.6 && x.lrc && alike(x.lrc, a)); }
+  async _propose(hit, ep, sure = false) {
     const key = songKey(hit.title, hit.artist); const t = hit.at;
     if (this.seg && this.vid.medley) { hit.from = this._boundary(this.seg.raw, hit); this.seg.raw.to = hit.from; this._closeSeg(); }
     const no = this.rec.rejected.filter((x) => x.key === key && Math.abs(x.t - t) < 240); let again = false;
@@ -352,6 +360,7 @@ class Engine extends EventEmitter {
     }
     const good = list.filter((x) => x.conf >= 0.6);
     const pref = this.store.data.known[key]?.lyricId; const pi = good.findIndex((x) => x.id === pref); if (pi > 0) good.unshift(good.splice(pi, 1)[0]);
+    if (sure && !good.length) { const r = this.seg?.raw; if (!r) return 2; r.verified = 2; r.art ??= hit.art; if (this.autoOn) { r.mis = true; this._byEar(r); } else r.sure = true; this.store.save(); return 15; } // 이 버전의 가사는 없다 → 찾아 둔 가사를 노랫소리에 맞춘다
     if (!good.length) { // 라이브 메들리 음원 등으로 잘못 잡힌 경우가 많아서, 바로 단정하지 않고 몇 번 더 들어본다
       const live = /メドレー|medley/i.test(hit.title); this.blank = this.blank?.key === key ? { key, n: this.blank.n + 1 } : { key, n: 1 };
       if (live) return 4;
@@ -359,7 +368,7 @@ class Engine extends EventEmitter {
       if (ep !== this.epoch) return 1;
     }
     this._merge(good);
-    const cand = { st: { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }, key, from: hit.from, heard: t + SAMPLE_SEC, shz: hit.key, title: hit.title, artist: hit.artist, offset: hit.videoOffset, t, list: good, adur, source: 'audio', again };
+    const cand = { st: { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }, key, from: hit.from, heard: t + SAMPLE_SEC, shz: hit.key, title: hit.title, artist: hit.artist, offset: hit.videoOffset, t, list: good, adur, source: 'audio', again, sure };
     return this._offer(cand);
   }
   _offer(c) {
@@ -422,7 +431,7 @@ class Engine extends EventEmitter {
     this.choose(x); return true;
   }
   /** 가사를 못 찾은 노래: 들리는 대로 받아쓴다 */
-  scribe() { if (!this.vid || !this.autoOn) return false; const m = this.vid.medley, t = this.pos(); this._setSeg({ from: m ? t : 0, to: m ? t + 0.5 : this.vid.duration, offset: m ? t : 0, source: 'title', verified: 1 }, { id: 'shz-v' + this.vid.id, title: this.vid.title, artist: this.vid.channel, lrc: '', duration: this.vid.duration }); this._byEar(this.seg.raw); return true; }
+  scribe() { if (!this.vid || !this.autoOn) return false; const m = this.vid.medley, t = this.pos(); this._setSeg({ from: m ? t : 0, to: m ? t + 0.5 : this.vid.duration || 1e9, offset: m ? t : 0, source: 'title', verified: 1 }, { id: 'shz-v' + this.vid.id, title: this.vid.title, artist: this.vid.channel, lrc: '', duration: this.vid.duration }); this._byEar(this.seg.raw); return true; }
   // 소리로 못 찾을 때: 챕터·설명란의 곡 이름을 후보로
   async _fromChapter(early = false) {
     const t = this.pos(), C = this.vid.chapters, i = C.findLastIndex((c) => c.start <= t + 0.5), c = C[i]; if (!c?.title || this.ask || this.seg) return;
@@ -474,11 +483,33 @@ class Engine extends EventEmitter {
     this.store.save();
   }
   // 이 곡만의 보정(초). +면 가사가 빨라진다
-  adj() { const r = this.seg?.raw; return r ? this.store.data.adj[this._hk(r)] || 0 : 0; }
-  setAdj(v) {
-    const r = this.seg?.raw; if (!r) return; v = Math.max(-15, Math.min(15, Math.round(v * 100) / 100)); const k = this._hk(r);
-    if (v) this.store.data.adj[k] = v; else delete this.store.data.adj[k]; this.store.save(); this.last = '';
-    this._say(v ? `이 곡 ${Math.abs(v).toFixed(1)}초 ${v > 0 ? '빠르게' : '느리게'}` : '이 곡 싱크 기본값', 1500);
+  // 이 영상에서 맞춘 값(r.adj)이 먼저고, 없으면 같은 음원에 맞춰 둔 값을 쓴다. 15초는 1.4.1까지의 한계에 걸려 잘못 저장된 값이다
+  adj() { const r = this.seg?.raw; if (!r) return 0; if (r.adj != null) return r.adj; const v = this.store.data.adj[this._hk(r)] || 0; return Math.abs(v) < 15 ? v : 0; }
+  setAdj(v, line = null) {
+    const r = this.seg?.raw, D = this.store.data; if (!r) return; v = Math.round(v * 100) / 100;
+    if (!v && !line) { delete r.adj; delete r.pin; delete D.adj[this._hk(r)]; }
+    else { const L = this.seg.lines || [], x = this.pos() - r.offset + v, l = line || L.findLast((y) => y.orig && y.t <= x) || L.find((y) => y.orig);
+      r.adj = v; if (l) r.pin = { o: l.orig, i: L.indexOf(l), at: Math.round((r.offset + l.t - v) * 100) / 100, hit: this._firm(r), ok: !!l.ok }; this._share(r); }
+    this.store.save(); this.last = ''; this._say(v ? `이 곡 ${Math.abs(v).toFixed(1)}초 ${v > 0 ? '빠르게' : '느리게'}` : '이 곡 싱크 기본값', 1500);
+  }
+  /** 지금 노래의 몇 초 지점인지 확인했는지. 제목만 보고 찾은 곡은 전주나 멘트 길이를 모르니, 소리로 확인하거나 사람이 맞추기 전에는 가사를 흘리지 않는다 */
+  _placed(r = this.seg?.raw) {
+    if (!r) return false; if (r.source !== 'title' || r.pin || r.adj != null || r.sure || r.deaf || noDb(r.lyricId) || this.store.data.customLrc[r.lyricId]) return true;
+    return !!(r.ear && this.seg.exact) || (!!r.blind && !this.autoOn); // blind: 소리로 확인할 길이 없는 영상(정밀 싱크를 꺼 둠). 그때는 처음부터 부른다고 보고 띄운다
+  }
+  _firm(r) { return !r.ear && r.source === 'audio' && r.verified > 0; } // 음악 인식으로 위치를 확인한 음원
+  /** 음원 위치가 확실한데도 밀린 만큼은 가사 탓이니, 같은 음원을 쓰는 다른 영상에도 쓴다 */
+  _share(r) { if (!this._firm(r) || Math.abs(r.adj) > 5) return; const k = this._hk(r), D = this.store.data; if (r.adj) D.adj[k] = r.adj; else delete D.adj[k]; }
+  /**
+   * 사람이 맞춘 기준점(pin: 이 줄은 영상의 at초에 시작한다)을 지킨다. 곡 위치나 줄 시각을 다시 계산할 때마다 부른다.
+   * 보정값을 그대로 두면 앱이 스스로 찾은 만큼과 사람이 맞춘 만큼이 두 번 더해진다
+   */
+  _hold() {
+    const r = this.seg?.raw, p = r?.pin, L = this.seg?.lines; if (!p || !L?.length) return;
+    let l = null; L.forEach((y, i) => { if (y.orig === p.o && (!l || Math.abs(i - p.i) < Math.abs(l[1] - p.i))) l = [y, i]; }); if (!l) { delete r.pin; return; } // 다른 가사로 바꿔서 그 줄이 없다
+    const v = Math.round((l[0].t - (p.at - r.offset)) * 100) / 100, now = this._firm(r), better = (now && !p.hit) || (l[0].ok && !p.ok); // 누른 뒤에 소리로 더 정확히 알게 됐으면
+    if (better && (Math.abs(v) < 0.8 || (now && r.verified > 1 && Math.abs(v) > 5))) { delete r.adj; delete r.pin; } else { r.adj = v; this._share(r); } // 누르는 데 걸린 시간만큼의 차이는 소리 쪽이 맞다
+    this.last = '';
   }
   nudge(sec) { this.setAdj(this.adj() + sec); }
   nextLyrics() { // 같은 곡의 다른 가사로 바꾸기
@@ -491,18 +522,18 @@ class Engine extends EventEmitter {
     const t = this.pos(), m = this.vid?.medley; if (!this.vid) return;
     this.epoch++; this.busy = false; this.ask = null; this.lost = null; this.nextRec = this.now() + 4000;
     if (keep) { Object.assign(r, { lyricId: l.id, title: l.title, artist: l.artist, ldur: l.duration }); if (noDb(l.id) && !this.store.data.customLrc[l.id]) this._build(); else this._lines(this.store.data.customLrc[l.id] || l.lrc); const k = this.store.data.known[r.key]; if (k) k.lyricId = l.id; }
-    else { const c = m && !this.vid.cover ? this.vid.chapters.findLast((x) => x.start <= t) : null, o = c ? c.start : m ? t : 0; this._setSeg({ from: m ? o : 0, to: m ? t + 0.5 : this.vid.duration, offset: o, source: 'title', verified: 0 }, l); } // 곡 목록이 있으면 그 곡이 시작한 때부터
+    else { const c = m && !this.vid.cover ? this.vid.chapters.findLast((x) => x.start <= t) : null, o = c ? c.start : m ? t : 0; this._setSeg({ from: m ? o : 0, to: m ? t + 0.5 : this.vid.duration || 1e9, offset: o, source: 'title', verified: 0 }, l); } // 곡 목록이 있으면 그 곡이 시작한 때부터
     this.store.save(); this._say(`가사 변경: ${l.title} — ${l.artist}`, 2500);
   }
   pasteLrc(text) {
     if (!this.vid || !parseLrc(text).length) return false;
     const r = this.seg?.raw; const id = r?.lyricId ?? 'my-' + this.vid.id;
     this.store.data.customLrc[id] = text;
-    if (r) { r.lyricId = id; this._lines(text); } else this._setSeg({ from: 0, to: this.vid.duration, offset: 0, source: 'title', verified: 0 }, { id, title: this.vid.title, artist: this.vid.channel, lrc: text, duration: this.vid.duration });
+    if (r) { r.lyricId = id; this._lines(text); } else this._setSeg({ from: 0, to: this.vid.duration || 1e9, offset: 0, source: 'title', verified: 0 }, { id, title: this.vid.title, artist: this.vid.channel, lrc: text, duration: this.vid.duration });
     this.store.save(); return true;
   }
   syncHere(i) { // "지금 이 줄이야" — 누르는 데 걸리는 시간 0.2초를 뺀다
-    const r = this.seg?.raw, l = this.seg?.lines?.[i]; if (!l) return; this.setAdj(l.t - (this.pos() - r.offset) + 0.2); this._say('이 줄에 싱크를 맞췄어요', 2000);
+    const r = this.seg?.raw, l = this.seg?.lines?.[i]; if (!l) return; this.setAdj(l.t - (this.pos() - r.offset) + 0.2, l); this._say('이 줄에 싱크를 맞췄어요', 2000);
   }
   fixLine(i, ko) {
     const r = this.seg?.raw, l = this.seg?.lines?.[i]; if (!l) return;
@@ -531,7 +562,7 @@ class Engine extends EventEmitter {
     const s = this.st; v.paused = !!(s?.paused || s?.ad);
     const q = this.seg?.raw; if (q) { v.song = { main: q.nm?.main || q.title, sub: q.nm?.sub || '', artist: q.nm?.artist || q.artist, art: q.art || null }; v.card = this.now() - this.seg.at < 7000; }
     const L = this.seg?.lines;
-    if (L?.length && !s.ad) {
+    if (q && !this._placed(q)) { if (!s?.ad && !s?.paused) v.finding = true; } else if (L?.length && !s.ad) {
       const x = this.pos() - this.seg.raw.offset + this.adj(), now = x + this.settings.lead; // x: 노래의 지금 위치
       let i = L.findLastIndex((l) => l.t <= now); const next = (k) => { while (L[k] && !L[k].orig) k++; return k; };
       const dur = (k) => { const l = L[k], nt = L[next(k + 1)]?.t ?? l.t + 9; return Math.round(Math.max(0.4, l.end ? Math.min(l.end - l.t, nt - l.t + 0.2) : Math.min(nt - l.t - 0.1, l.n * this.seg.pace + 0.25)) * 100) / 100; };
@@ -550,12 +581,15 @@ class Engine extends EventEmitter {
   _emit() { const v = this.view(), k = JSON.stringify(v); if (k !== this.last) { this.last = k; if (v.lines?.cur) { const L = this.seg.lines, x = this.pos() - this.seg.raw.offset + this.adj(); let p = v.lines.i - 1; while (L[p] && !L[p].orig) p--; v.lines.el = x - L[v.lines.i].t; v.lines.pel = L[p] ? x - L[p].t : 0; v.lines.rate = this.st.rate || 1; } this.emit('view', v); } }
   detail() {
     const r = this.seg?.raw;
-    return { video: this.vid && { title: this.vid.title, channel: this.vid.channel, medley: this.vid.medley, chapters: this.vid.chapters.length, list: this.vid.chapters.slice(0, 300).map((c) => ({ start: c.start, title: c.title || '' })), ci: this.vid.chapters.findLastIndex((c) => c.start <= this.pos() + 0.5), paused: !!(this.st?.paused || this.st?.ad), listening: !!this.view().listening },
+    return { video: this.vid && { title: this.vid.title, channel: this.vid.channel, medley: this.vid.medley, chapters: this.vid.chapters.length, list: this.vid.chapters.slice(0, 300).map((c) => ({ start: c.start, title: c.title || '' })), ci: this.vid.chapters.findLastIndex((c) => c.start <= this.pos() + 0.5), paused: !!(this.st?.paused || this.st?.ad), listening: !!this.view().listening, finding: !!this.seg && !this._placed() },
       song: r && { title: r.title, artist: r.artist, nm: r.nm, art: r.art, auto: noDb(r.lyricId) ? { text: !!this.store.data.plain[r.lyricId], fit: this.seg.fit || 0, heard: (this.store.data.heard[this._hk(r)]?.s || []).reduce((a, x) => a + x[1] - x[0], 0) / (r.adur || r.ldur || 240), custom: !!this.store.data.customLrc[r.lyricId] } : null, exact: this.seg.exact || 0, sung: this.seg.sung || 0, source: r.source, verified: r.verified, offset: r.offset, adj: this.adj(), lead: this.settings.lead, lyricId: r.lyricId },
       ask: this.view().ask, lost: this.lost && !this.seg && !this.ask ? { q: this.lost.q, soft: this.lost.soft } : null, lines: this.seg?.lines || [], cur: this.view().lines?.i ?? -1,
       cands: (this.cands || []).slice(0, 8).map(({ id, title, artist, album, duration }) => ({ id, title, artist, album, duration })), stats: this.store.stats() };
   }
 }
+/** 같은 가수의 같은 노래인데 라이브·리믹스처럼 버전만 다른지 */
+const bare = (s) => (s || '').normalize('NFKC').replace(/\s*[(\[【~〜～].*$/, '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+const variant = (r, hit) => !!bare(r.title) && bare(r.title) === bare(hit.title) && (sim(r.artist, hit.artist) > 0.6 || artNames(r.artist).some((a) => artNames(hit.artist).includes(a)));
 /** 작품명(OP/ED)이 없으면 영상에 적힌 한국어 제목으로 부른다 */
 const called = (n, ko, work) => (work ? { ...n, main: work, sub: n.anime ? n.sub : ko || n.main, anime: true } : !ko || n.anime ? n : { ...n, main: ko, sub: n.main === ko ? n.sub : n.sub && n.sub !== n.main ? `${n.main} (${n.sub})` : n.main });
 const pickName = (n) => ({ main: n.main, sub: n.sub, artist: n.artist, anime: n.anime });
