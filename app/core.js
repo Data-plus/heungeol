@@ -77,13 +77,14 @@ const BAR = 44; /* 창 위쪽 띠 높이. settings.css의 --bar와 같아야 한
 function openSettings(intro) {
   if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const ink = artNow.colors.ink; /* 창은 바탕색으로 바로 뜨고, 그 위에 화면이 그려진다 */
-  win = keep.win = new BrowserWindow({ alwaysOnTop: !!cfg.top, ...SIZE(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  win = keep.win = new BrowserWindow({ ...SIZE(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   keep.fold = !!cfg.fold; win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !keep.opened })) }); keep.opened = true;
   const w = win, show = () => { if (!w.isDestroyed() && !w.isVisible()) w.show(); }; w.once('ready-to-show', show); setTimeout(show, 700); /* 첫 화면이 그려진 다음에 보여서 빈 창이 번쩍이지 않는다 */
   holdWin(); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
-function holdWin() { const w = win; on(w, 'closed', () => { if (win === w) win = keep.win = null; }); on(w.webContents, 'did-finish-load', () => { if (!w.isDestroyed()) w.webContents.send('art', artNow); }); }
-const onTop = () => { if (win && !win.isDestroyed()) win.setAlwaysOnTop(!!cfg.top, 'floating'); }; /* 가사 창은 더 위(screen-saver)라서 이 창에 가리지 않는다 */
+function holdWin() { const w = win; onTop(); on(w, 'blur', () => later(120, () => { if (cfg.top && win === w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()) onTop(); })); /* 다른 창을 눌러도 그 위에 남게 한 번 더 올린다 */ on(w, 'closed', () => { if (win === w) win = keep.win = null; }); on(w.webContents, 'did-finish-load', () => { if (!w.isDestroyed()) w.webContents.send('art', artNow); }); }
+/* 항상 위에. 'floating'은 쓰지 않는다: 창을 고를 때마다 작업 표시줄 바로 뒤로 옮겨지는데, 게임이 화면을 꽉 채우면 윈도우가 작업 표시줄을 맨 아래로 내려서 이 창도 같이 게임 밑으로 들어간다 */
+const onTop = () => { if (win && !win.isDestroyed()) win.setAlwaysOnTop(!!cfg.top, 'pop-up-menu'); };
 function frame() { /* 창 틀 버튼 바탕을 화면 바탕색에 맞춘다 */
   if (!win || win.isDestroyed()) return; const ink = artNow.colors.ink; try { win.setBackgroundColor(ink); win.setTitleBarOverlay({ color: ink, symbolColor: '#ffffff', height: BAR }); } catch {}
 }
@@ -179,7 +180,7 @@ async function start(carry = null) {
   engine.on('confirm', (c) => { log(`처음 듣는 곡: ${c.title} / ${c.artist}`); pic(c, c); });
   engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); rest(); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
-    hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
+    hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; engine.told = carry.told ?? true; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
   }
   makeOverlay(); bindKeys(); every(50, () => engine.tick());
   on(screen, 'display-metrics-changed', place); on(screen, 'display-removed', place); on(screen, 'display-added', place); on(app, 'second-instance', () => openSettings());
@@ -189,13 +190,13 @@ async function start(carry = null) {
   if (cfg.precise === true && !asr.downloaded && asr.state !== 'downloading') asr.start();
   const raw = !app.isPackaged && process.env.HEUNGEOL_UPD; if (app.isPackaged || raw) { upd ??= new Updater({ dirs: { app: __dirname, extension: EXT }, pkg: path.join(__dirname, '..', 'package.json'), tmp: path.join(DIR, 'update'), ...(raw ? { raw } : {}) }); later(raw ? 300 : 8000, () => upd.state !== 'failed' && upd.check()); every(12 * 3600e3, () => upd.check()); }
   if (!carry) showArt(null); ready = true;
-  if (carry && win && !win.isDestroyed()) { holdWin(); onTop(); const b = win.getBounds(), z = SIZE(); if (carry.version && Math.abs(b.width - 1180) < 3 && Math.abs(b.height - 820) < 3 && !win.isMaximized()) win.setBounds({ x: b.x - Math.round((z.width - 1180) / 2), y: Math.max(0, b.y - Math.round((z.height - 820) / 2)), ...z }); /* 1.3.0의 기본 크기 그대로였으면 새 기본 크기로 */ if (carry.version) win.loadFile(path.join(__dirname, 'settings.html'), { query: { v: VER }, hash: 'updated=' + VER }); } /* 주소가 달라져야 새 파일로 다시 읽는다 */
+  if (carry && win && !win.isDestroyed()) { holdWin(); const b = win.getBounds(), z = SIZE(); if (carry.version && Math.abs(b.width - 1180) < 3 && Math.abs(b.height - 820) < 3 && !win.isMaximized()) win.setBounds({ x: b.x - Math.round((z.width - 1180) / 2), y: Math.max(0, b.y - Math.round((z.height - 820) / 2)), ...z }); /* 1.3.0의 기본 크기 그대로였으면 새 기본 크기로 */ if (carry.version) win.loadFile(path.join(__dirname, 'settings.html'), { query: { v: VER }, hash: 'updated=' + VER }); } /* 주소가 달라져야 새 파일로 다시 읽는다 */
   if (process.env.HEUNGEOL_TEST && !app.isPackaged && !carry) require(process.env.HEUNGEOL_TEST)({ engine, overlay, win, cfg, change, logs, store, keep, call, upd });
 }
 /** 밖에 걸어 둔 것을 모두 풀고, 새 알맹이가 이어받을 것을 돌려준다. 다시 start()로 켤 수도 있다 */
 async function stop(files = []) {
   ready = false; if (moving) moveMode(false); if (slide) { clearInterval(slide.t); if (win && !win.isDestroyed()) win.setBounds(slide.n); slide.done?.(); slide = null; } for (const f of off.splice(0)) f(); clearTimeout(graceT); clearTimeout(idleT); idleT = null; globalShortcut.unregisterAll(); if (sT) writeCfg();
-  const same = asr && !files.some((f) => /^app\/asr/.test(f)), carry = { st: engine?.st, hidden, want, linked, extVer, artNow, artWant, asr: same ? asr : null };
+  const same = asr && !files.some((f) => /^app\/asr/.test(f)), carry = { told: !engine?.asking, st: engine?.st, hidden, want, linked, extVer, artNow, artWant, asr: same ? asr : null };
   engine?.removeAllListeners(); engine?.stop(); asr?.removeAllListeners(); if (!same) asr?.stop(); if (store) { store.flush(); store.file = null; } /* 옛 알맹이에 남은 일이 나중에 끝나도 새 기록을 덮어쓰지 못하게 */
   link?.removeAllListeners(); link?.on('fail', () => {}); await link?.close(); reader?.rest(); return carry;
 }

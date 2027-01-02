@@ -83,7 +83,7 @@ class Engine extends EventEmitter {
     return true;
   }
   async _activate(raw) {
-    const ep = this.epoch; this.seg = { raw, lines: null, at: this.now() }; for (const k of ['title', 'artist', 'st', 'sa']) if (raw[k]?.includes('&')) raw[k] = unesc(raw[k]); for (const k of Object.keys(raw.nm || {})) if (typeof raw.nm[k] === 'string') raw.nm[k] = unesc(raw.nm[k]); if (raw.fresh) this._confirm(); /* 대답을 듣기 전에 영상을 넘겼던 곡 */
+    const ep = this.epoch; this.seg = { raw, lines: null, at: this.now() }; for (const k of ['title', 'artist', 'st', 'sa']) if (raw[k]?.includes('&')) raw[k] = unesc(raw[k]); for (const k of Object.keys(raw.nm || {})) if (typeof raw.nm[k] === 'string') raw.nm[k] = unesc(raw.nm[k]); if (raw.fresh && !this.told) this._confirm(); this.told = false; /* 대답을 듣기 전에 영상을 넘겼던 곡. told: 업데이트로 이어받을 때, 이미 물어보고 시작한 곡 */
     try {
       this._name(raw); if (raw.ear && !raw.art) this._art(raw).catch(() => {});
       if (noDb(raw.lyricId) && !this.store.data.customLrc[raw.lyricId]) return this._build();
