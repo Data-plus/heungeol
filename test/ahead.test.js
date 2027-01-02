@@ -28,3 +28,6 @@ test('한 줄만 들어도 가사에서 한곳만 가리키면 자리를 안다.
   await reader.init(); const mk = (W) => W.map((text, i) => ({ t: 10 + i * 5, text, kana: reader.kana(text) })), a = mk(A), b = mk(B), heard = [6, 7].flatMap((i) => A[i].split(' ').map((w, k) => ({ t0: a[i].t + 33 + k * 0.8, t1: a[i].t + 33.7 + k * 0.8, kana: reader.kana(w) })));
   const one = refine(a, heard.slice(0, 5), 200, true); assert.ok(one.lines.some((l) => l.ok)); assert.ok(Math.abs(one.lines[6].t - a[6].t - 33) < 0.6, String(one.lines[6].t - a[6].t)); assert.ok(!refine(b, heard, 200, true).lines.some((l) => l.ok));
 });
+test('카드가 떠 있을 때 영상을 건너뛰어도 카드는 그대로 있다', async () => {
+  for (const title of ['가로등 (해솔) 커버', '도윤 - 낡은 우산 (나래) Live cover. [가사]']) { let did = 0, gone = 0, left = 0; await rig({ title, sung: [{ t0: 40, lines: A }], duration: 190, to: 40, on: { tick: (e, t, jump) => { if (!did && t > 3 && e.view().ask) { did = t; jump(20); left = 80; } else if (left > 0 && left--) gone += !e.view().ask; } } }); assert.ok(did); assert.equal(gone, 0, title); }
+});

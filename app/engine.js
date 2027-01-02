@@ -321,11 +321,11 @@ class Engine extends EventEmitter {
   _seeked() {
     this.epoch++; this.busy = false; this.drift = null; this.tape = null; this.looking = null;
     if (this._useLearned()) return;
-    if (this.ask) this.ask = null; if (!this.lost || this.lost.at > 0) { this.lost = null; this.spent = 0; } /* 다른 곳으로 옮겼으니 처음부터 다시 들어 본다 */
+    if (this.ask && (this.vid.medley || this.ask.c.source === 'audio')) this.ask = null; /* 한 곡 영상에서 제목으로 찾은 카드는 어디로 건너뛰어도 그대로 맞다 */ if (!this.lost || this.lost.at > 0) { this.lost = null; this.spent = 0; } /* 다른 곳으로 옮겼으니 처음부터 다시 들어 본다 */
     const r = this.seg?.raw, t = this.pos();
     if (r && !(t >= r.offset && t < r.offset + (r.ldur || 240))) this._closeSeg();
     this.misses = 0; this.nextRec = this.now() + 600;
-    if (!this.seg && !this.vid.medley && !this.cands?.length) this._begin(); // 제목으로 찾던 중에 건너뛰었으면 다시 찾는다(받아 둔 답이 있어 금방 끝난다)
+    if (!this.seg && !this.ask && !this.vid.medley && !this.cands?.length) this._begin(); // 제목으로 찾던 중에 건너뛰었으면 다시 찾는다(받아 둔 답이 있어 금방 끝난다)
   }
 
   // 메들리에서 곡이 바뀌었는지 다시 들어보는 간격. 챕터가 있으면 챕터가 알려주므로 느슨하게
