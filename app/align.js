@@ -87,14 +87,28 @@ function vote(src, heard, near = 0) {
   let acc = 0, g = on[0][0]; for (const x of on) { acc += x[1]; if (acc >= peak[0] / 2) { g = x[0]; break; } }
   return { g, q: peak[0], heard: H.length, n: new Set(on.map((x) => x[2])).size, lines: new Set(on.map((x) => x[3])), times: on.map((x) => x[2]) };
 }
-/** 줄마다 밀린 정도. 1절만 부르고 건너뛰는 식으로 구성이 바뀌면 그 뒤는 남은 소리로 다시 투표한다 */
-function shifts(src, heard) {
+/** 밀린 정도가 서로 다른 토막들. 1절만 부르고 건너뛰는 식으로 구성이 바뀌면 그 뒤는 남은 소리로 다시 투표한다 */
+function pieces(src, heard) {
   const found = []; let rest = heard; // 점수가 충분하거나, 들은 게 적어도 그중 많은 부분이 한곳을 가리키면 믿는다
   while (found.length < 4 && rest.length >= 4) { const v = vote(src, rest, found[0]?.g ?? 0); if (!v || v.n < 8 || v.lines.size < 2 || !(v.q >= 6 || (!found.length && v.q >= 4 && v.q >= v.heard * 0.16))) break; found.push(v); rest = rest.filter((h) => !v.times.some((t) => Math.abs(t - h.t0) < 5)); }
-  if (!found.length) return null;
+  return found;
+}
+/** 줄마다 밀린 정도 */
+function shifts(src, heard) {
+  const found = pieces(src, heard); if (!found.length) return null;
   return src.map((_, i) => { let b = null; for (const v of found) for (const k of v.lines) { const d = Math.abs(k - i); if (!b || d < b[0]) b = [d, v.g]; } return b[1]; });
 }
 
+const warp = (L, b) => (b === 1 ? L : L.map((l) => ({ ...l, t: l.t * b })));
+/**
+ * 라이브·어쿠스틱처럼 빠르기가 음원과 다른 경우, 몇 배로 늘려 부르는지 찾는다(1.25면 25% 느리게).
+ * 빠르기가 맞으면 들린 글자들이 한 토막으로 모이고, 틀리면 여러 토막으로 흩어진다. 지금까지의 빠르기(prev)보다 뚜렷하게 나을 때만 바꾼다
+ */
+function tempo(src, heard, prev = 1) {
+  const pow = (b) => pieces(warp(src, b), heard).reduce((a, v, i) => a + v.q * 0.35 ** i, 0), at = new Map(), ask = (b) => { b = Math.round(b * 1000) / 1000; if (!at.has(b)) at.set(b, pow(b)); return at.get(b); }, one = ask(1), was = ask(prev);
+  for (let b = 0.7; b < 1.5; b += 0.025) ask(b); const top = () => [...at].sort((x, y) => y[1] - x[1])[0]; for (const d of [0.012, 0.006]) { const [b] = top(); ask(b - d); ask(b + d); }
+  const [b, q] = top(); return q > Math.max(one, was) * 1.2 + 2 ? b : one >= was * 0.95 ? 1 : prev;
+}
 const mid = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
 const EARLY = 0.4; // 사람이 찍은 싱크 가사는 실제 노래보다 평균 0.4초쯤 이르다
 
@@ -103,8 +117,20 @@ const EARLY = 0.4; // 사람이 찍은 싱크 가사는 실제 노래보다 평�
  * lines: [{t, text, kana}] → [{t(노래가 시작되는 때), end, ok, kf}]  ok=소리로 확인한 줄, kf=글자별 진행
  * hint: 사람이 "지금 이 줄"로 알려 준 밀린 정도(초)
  * loose: 커버·라이브처럼 전주 길이나 구성이 원곡과 다른 경우. 밀린 정도를 구간마다 따로 보고, 부르지 않은 줄은 skip으로 표시한다
+ * prev: 바로 앞에 맞춘 결과(loose일 때). 빠르기(b)를 이어받는다
  */
-function refine(lines, heard, dur, loose = false, hint = null) {
+function refine(lines, heard, dur, loose = false, hint = null, prev = null) {
+  if (!loose) return fit(lines, heard, dur, false, hint); const src = lines.filter((l) => l.text); if (src.length < 3 || heard.length < 4) return { ...fit(lines, heard, dur, true, hint), b: 1 };
+  let b = tempo(src, heard, prev?.b || 1), f = fit(warp(lines, b), heard, dur, true, hint);
+  /* 줄 단위로 맞춘 결과에서 남은 빠르기 차이를 마저 잰다. 앞으로 부를 줄을 멀리까지 맞히려면 1%도 중요하다 */
+  for (let k = 0; k < 2; k++) { const P = f.lines.map((y, i) => (y.ok ? [lines[i].t, y.t] : null)).filter(Boolean), s = []; if (P.length < 6) break; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1]; if (dx > 12 && Math.abs(dy - b * dx) < 1 + 0.05 * dx) s.push(dy / dx); } /* 사이에 멘트나 간주가 끼어 벌어진 줄끼리는 견주지 않는다 */ if (s.length < 8) break; const m = mid(s); if (Math.abs(m / b - 1) < 0.004 || Math.abs(m / b - 1) > 0.08) break; const g = fit(warp(lines, m), heard, dur, true, hint); if (g.n < f.n) break; b = m; f = g; }
+  /* 중간에 빠르기가 바뀌는 라이브: 방금 부른 50초만 따로 재서 더 잘 맞으면, 그 뒤에 부를 줄은 그쪽을 따른다 */
+  const end = heard[heard.length - 1].t1, near = heard.filter((h) => h.t0 > end - 50), rest = near.some((h, i) => i && h.t0 - near[i - 1].t1 > 9); /* 멘트나 간주가 끼어 있으면 느린 노래처럼 보인다 */ if (near.length >= 8 && near.length < heard.length * 0.8 && !rest) {
+    const c = tempo(src, near, b), from = end - 50, cnt = (x) => x.lines.filter((y) => y.ok && y.t > from).length; if (Math.abs(c / b - 1) > 0.03) { const g = fit(warp(lines, c), near, dur, true, null), i0 = g.lines.findIndex((y) => y.ok); if (i0 >= 0 && cnt(g) > cnt(f) + 1) { f = { ...f, n: f.n + 1, lines: f.lines.map((y, i) => (i < i0 ? y : g.lines[i])) }; for (let i = i0 - 1; i >= 0; i--) if (!f.lines[i].skip && f.lines[i].t > f.lines[i0].t - 0.25) f.lines[i] = { ...f.lines[i], t: Math.max(0, f.lines[i0].t - 0.25), ok: false, skip: !!lines[i].text }; b = c; } }
+  }
+  return { ...f, b };
+}
+function fit(lines, heard, dur, loose, hint) {
   const plain = lines.map((l) => ({ t: l.t + EARLY, ok: false })); const idx = lines.map((l, i) => (l.text ? i : -1)).filter((i) => i >= 0);
   const src = idx.map((i) => lines[i]); if (!heard.length || src.length < 3) return { lines: plain, shift: EARLY, n: 0 };
   const a = heard[0].t0 - 1, b = heard[heard.length - 1].t1 + 1;
@@ -136,5 +162,10 @@ function refine(lines, heard, dur, loose = false, hint = null) {
   return { lines: out, shift: all, n: ok.filter((x) => x != null).length, span: [a, b] };
 }
 
+/** 들린 말이 이 가사에서 나온 것인지: 이어진 글자 세 개 토막 가운데 가사에도 있는 비율(r)과 토막 수(n). 시각은 보지 않는다. 맞는 가사는 보통 0.6, 엉뚱한 가사는 0.05 안팎이다 */
+function overlap(lines, heard) {
+  const tri = (m) => m.slice(2).map((_, i) => m[i] + m[i + 1] + m[i + 2]), S = new Set(tri(lines.flatMap((l) => morae(l.kana)))); let run = [], end = -9, n = 0, k = 0; const flush = () => { for (const g of tri(run)) { n++; if (S.has(g)) k++; } run = []; };
+  for (const h of heard) { if (h.t0 - end > 1.6) flush(); run.push(...morae(h.kana)); end = h.t1; } flush(); return { r: n ? k / n : 0, n };
+}
 const toLrc = (lines, ts) => lines.map((l, i) => { const t = Math.max(0, ts[i]); return `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]${l.text}`; }).join('\n');
-module.exports = { spoken, refine, vote, shifts, EARLY, align, fill, morae, toLrc };
+module.exports = { spoken, refine, overlap, vote, shifts, tempo, EARLY, align, fill, morae, toLrc };

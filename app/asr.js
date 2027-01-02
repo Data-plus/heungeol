@@ -18,7 +18,7 @@ class Asr extends EventEmitter {
   get busy() { return this.wait.size >= 2; }
   run(pcm, lang) {
     if (this.state === 'error') { if (Date.now() < this.retryAt) return Promise.resolve(null); this.state = 'downloading'; }
-    this.start(); const id = ++this.n; clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.wait.size) this.stop(); }, 45000); // 안 쓰면 메모리에서 내린다
+    this.start(); const id = ++this.n; clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.wait.size) this.stop(); }, 30000); // 안 쓰면 메모리에서 내린다
     return new Promise((ok) => { this.wait.set(id, ok); this.p.postMessage({ type: 'run', id, dir: this.dir, pcm: new Uint8Array(pcm), lang }); });
   }
   stop() { this.p?.kill(); }

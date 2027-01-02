@@ -65,7 +65,9 @@ function isSongList({ title, chapters, music }) {
   return C.length >= 4 && C.filter((c) => /\S\s+[-–—|/]\s+\S/.test(c.title)).length >= C.length * 0.7; // "가수 - 곡명"으로 적힌 목록
 }
 
+const tail = (s) => { const m = (s || '').normalize('NFKC').match(/^(.*\S)\s*[(\[]([^()\[\]]{3,})[)\]]\s*$/); return m ? [m[1], normLoose(m[2])] : null; };
 function sim(a, b) {
+  const x = tail(a), y = tail(b); if (x && y && x[1] && x[1] === y[1]) return sim(x[0], y[0]); /* 뒤에 똑같이 붙은 "(○○ TOUR 2026)"은 곡이 같다는 증거가 아니다. 앞의 곡명만 견준다 */
   let best = 0;
   for (const f of [norm, normLoose]) {
     const x = f(a), y = f(b);
@@ -129,8 +131,8 @@ const names = (s) => { s = (s || '').normalize('NFKC').replace(/^\d{1,3}\s*\.\s+
   const ko = s.match(/[가-힣][가-힣\s\d!?,.~]*[가-힣]/g); if (ko && /[a-z]{2}/i.test(s)) o.push(...ko, s.replace(/[가-힣]+/g, ' ')); return [...new Set(o.map(word))].filter(Boolean); };
 // 가수 쪽: "Kenshi Yonezu 米津玄師"처럼 두 글자로 나란히 적은 이름은 각각도 이름이다
 const artNames = (s) => { const o = names(s), t = (s || '').normalize('NFKC'); if (/[\u3040-\u30ff\u3400-\u9fff가-힣]/.test(t) && /[a-z]{2}/i.test(t)) for (const m of t.matchAll(/[\u3040-\u30ff\u3400-\u9fff가-힣][\u3040-\u30ff\u3400-\u9fff가-힣・·\s]*|[a-z][a-z\d\s.&'’-]+/gi)) { const w = word(m[0]); if (w.length > 1) o.push(w); } return [...new Set(o)]; };
-// 곡명 쪽: (feat. 아무개)·(앨범 X 가수) 같은 괄호는 곡명이 아니다
-const trackNames = (s, an = []) => { let t = (s || '').normalize('NFKC').replace(/[(\[][^()\[\]]*(\b(feat|ft|prod|with|x|by|ost|from|inst)\b|×)[^\])]*([(\[][^)\]]*[)\]][^)\]]*)?([)\]]|$)/gi, ' '); if (an.length) t = t.replace(/^([^()\[\]]*?)\s*[(\[]([^()\[\]]*)[)\]]/, (m, a) => (an.includes(word(a)) ? ' ' : m)); t = t.replace(/[\[(【][^\])】]*[\])】]\s*(cover|커버)\b.*$/i, ' '); const all = t.split(/\s+[-–—/|]\s+/), seg = all.length > 1 ? all.filter((x) => !/\bcover(ed)?\b|커버/i.test(x)) : all; if (seg.length && seg.length < all.length) t = seg.join(' - '); if (seg.length > 1 && an.length) { const keep = seg.filter((x) => !names(x).some((n) => an.includes(n))); if (keep.length && keep.length < seg.length) t = keep.join(' - '); } return names(t); }; // "가수 - 곡명"으로 등록된 것은 곡명만
+// 곡명 쪽: (feat. 아무개)·(앨범 X 가수)·(○○ DOME TOUR 2026) 같은 괄호는 곡명이 아니다
+const trackNames = (s, an = []) => { let t = (s || '').normalize('NFKC').replace(/[(\[][^()\[\]]*(\b(feat|ft|prod|with|x|by|ost|from|inst|live|tour|concert|festival|fes|dome|arena|stadium|budokan)\b|×|ツアー|ライブ|ライヴ|公演|武道館|콘서트|투어|라이브)[^\])]*([(\[][^)\]]*[)\]][^)\]]*)?([)\]]|$)/gi, ' '); if (an.length) t = t.replace(/^([^()\[\]]*?)\s*[(\[]([^()\[\]]*)[)\]]/, (m, a) => (an.includes(word(a)) ? ' ' : m)); t = t.replace(/[\[(【][^\])】]*[\])】]\s*(cover|커버)\b.*$/i, ' '); const all = t.split(/\s+[-–—/|]\s+/), seg = all.length > 1 ? all.filter((x) => !/\bcover(ed)?\b|커버/i.test(x)) : all; if (seg.length && seg.length < all.length) t = seg.join(' - '); if (seg.length > 1 && an.length) { const keep = seg.filter((x) => !names(x).some((n) => an.includes(n))); if (keep.length && keep.length < seg.length) t = keep.join(' - '); } return names(t); }; // "가수 - 곡명"으로 등록된 것은 곡명만
 // 낱말 경계를 지키며 이어 붙인 글자가 name과 똑같은 자리
 function spanOf(list, name, used) {
   for (let i = 0; i < list.length; i++) { let s = ''; for (let j = i; j < list.length && s.length < name.length; j++) { if (used?.has(j)) break; s += list[j].w; if (s === name) return [i, j]; if (!name.startsWith(s)) break; } } return null;

@@ -13,12 +13,12 @@ const EXT_VER = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf
 const SFILE = path.join(DIR, 'settings.json');
 
 const KEYS = {
-  yes: ['맞아요', 'Control+Alt+Y'], no: ['아니에요', 'Control+Alt+N'],
+  yes: ['이 노래 맞아요', 'Control+Alt+Y'], no: ['이 노래 아니에요', 'Control+Alt+N'],
   faster: ['가사 0.1초 빠르게', 'Control+Alt+Right'], slower: ['가사 0.1초 느리게', 'Control+Alt+Left'],
   up: ['위치 위로', 'Control+Alt+Up'], down: ['위치 아래로', 'Control+Alt+Down'], left: ['위치 왼쪽으로', 'Control+Alt+Shift+Left'], right: ['위치 오른쪽으로', 'Control+Alt+Shift+Right'],
   toggle: ['가사 숨기기/보이기', 'Control+Alt+H'], other: ['다른 가사로 바꾸기', 'Control+Alt+L'], relisten: ['다시 인식하기', 'Control+Alt+R'], find: ['제목 적어서 찾기', 'Control+Alt+F'],
 };
-const DEF = { ver: 2, rows: 3, size: 40, x: 50, y: 50, opacity: 100, orig: true, bg: 0, color: '#FF7EB0', autoColor: true, theme: 'anime', sweep: true, precise: null, boot: false, seen: false, display: null, askMode: 'new', lead: 0.8, longStyle: 'vowel',
+const DEF = { ver: 2, rows: 3, size: 40, x: 50, y: 50, opacity: 100, orig: true, bg: 0, color: '#FF7EB0', autoColor: true, theme: 'anime', top: false, fx: false, sweep: true, precise: null, boot: false, seen: false, display: null, askMode: 'new', lead: 0.8, longStyle: 'vowel',
   keys: Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, v[1]])) };
 const cfg = structuredClone(DEF), readCfg = () => { try { const j = JSON.parse(fs.readFileSync(SFILE, 'utf8')); if (!(j.ver >= 2)) { delete j.lead; delete j.autoSync; } j.ver = 2; Object.assign(cfg, j, { keys: { ...cfg.keys, ...j.keys } }); } catch {} }; readCfg();
 const VER = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
@@ -36,7 +36,7 @@ function place() {
 }
 let moving = false;
 function moveMode(on) { // 가사를 마우스로 끌어 옮기는 상태. 평소에는 클릭이 게임으로 그대로 통과한다
-  moving = on; overlay.setIgnoreMouseEvents(!on); overlay.setFocusable(on); if (on) { if (hidden) setHidden(false); overlay.show(); overlay.focus(); } else { overlay.blur(); overlay.setSkipTaskbar(true); overlay.setAlwaysOnTop(true, 'screen-saver'); win?.focus(); }
+  moving = on; overlay.setIgnoreMouseEvents(!on); overlay.setFocusable(on); if (on) { if (hidden) setHidden(false); overlay.show(); overlay.focus(); } else { overlay.blur(); overlay.setSkipTaskbar(true); overlay.setAlwaysOnTop(true, 'screen-saver'); win?.focus(); rest(); }
   overlay.webContents.send('move', on);
 }
 function moveTo(g) {
@@ -47,32 +47,43 @@ function moveTo(g) {
 function makeOverlay() {
   const old = overlay; overlay = keep.overlay = old || new BrowserWindow({ width: 900, height: 300, transparent: true, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, hasShadow: false, show: false, fullscreenable: false, title: '흥얼 가사',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
-  const fill = () => { overlay.webContents.send('style', cfg); overlay.webContents.send('art', artNow); overlay.webContents.send('view', view); place(); if (!hidden) overlay.showInactive(); }; on(overlay.webContents, 'did-finish-load', fill);
+  const fill = () => { overlay.webContents.send('style', cfg); overlay.webContents.send('art', artNow); overlay.webContents.send('view', view); place(); setHidden(hidden); }; on(overlay.webContents, 'did-finish-load', fill);
   if (!old) { overlay.setIgnoreMouseEvents(true); overlay.setAlwaysOnTop(true, 'screen-saver'); overlay.setVisibleOnAllWorkspaces(true); overlay.loadFile(path.join(__dirname, 'overlay.html')); }
   else if (!touched || touched.some((f) => /^app\/(overlay|ly|fonts|preload)/.test(f))) overlay.webContents.reload(); /* 가사 화면 파일이 바뀐 때만 다시 읽는다 */
   else fill();
-  every(3000, () => { if (!hidden && !moving && view.lines) overlay.setAlwaysOnTop(true, 'screen-saver'); }); // 게임이 맨 앞을 가져가도 다시 위로
+  every(3000, () => { if (!moving && view.lines && overlay.isVisible()) overlay.setAlwaysOnTop(true, 'screen-saver'); }); // 게임이 맨 앞을 가져가도 다시 위로
 }
 const SIZE = () => { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea; return { width: Math.min(1200, a.width - 20), height: Math.min(840, a.height - 20) }; }; /* 모양 탭이 딱 들어가는 크기 */
 const MINI = 420; /* 가사를 접었을 때의 폭 */
-/** 설정 창 크기. 가사를 접으면 내용 높이(h)에 맞춘 작은 창이 되고, 펴면 접기 전 크기로 돌아간다 */
-function shape({ fold, h }) {
+/** 창을 부드럽게 옮기고 키운다. 움직이는 도중에 갈 곳이 바뀌면 그 자리에서 이어서 간다 */
+let slide = null, went = null; /* went: 방금 멈춘 자리. 운영체제가 알려 주는 크기는 조금 늦게 따라온다 */ const where = () => slide?.n || (went && Date.now() - went.at < 500 ? went.n : win.getBounds());
+function glide(n, ms, done) {
+  if (slide && ms && Math.abs(n.width - slide.n.width) < 200 && Math.abs(n.x - slide.n.x) < 200) { slide.n = n; if (done) slide.done = done; return; } /* 줄어드는 폭에 따라 내용 높이가 조금씩 달라질 때: 가던 길에서 목표만 고친다 */
+  if (slide) clearInterval(slide.t); const b = slide ? slide.now || win.getBounds() : where(), K = ['x', 'y', 'width', 'height'], end = () => { const q = slide || { n, done }; slide = null; went = { n: q.n, at: Date.now() }; q.done?.(); }; if (K.every((k) => n[k] === b[k])) return end(); if (!ms || !win.isVisible() || win.isMinimized()) { win.setBounds(n); return end(); }
+  const t0 = Date.now(), me = (slide = { n, done }); me.t = setInterval(() => { if (!win || win.isDestroyed()) { clearInterval(me.t); slide = null; return; } const k = Math.min(1, (Date.now() - t0) / ms), e = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, o = {}; for (const q of K) o[q] = Math.round(b[q] + (me.n[q] - b[q]) * e); win.setBounds(o); me.now = o; if (k === 1) { clearInterval(me.t); end(); } }, 8);
+}
+/**
+ * 설정 창 크기. 가사를 접으면 내용 높이(h)에 맞춘 작은 창이 되고, 펴면 접기 전 크기로 돌아간다.
+ * x: 누른 단추의 가로 자리, r: 접었을 때 그 단추와 창 오른쪽 끝 사이. 접은 뒤에도 단추가 마우스 밑에 있도록 창을 그쪽으로 줄인다
+ */
+function shape({ fold, h, x, r, still }) {
   if (!win || win.isDestroyed()) return; const was = keep.fold ?? false; if (!fold && !was) return; if (fold && win.isMaximized()) win.unmaximize();
-  const b = win.getBounds(), a = screen.getDisplayMatching(b).workArea, set = (w, t) => { w = Math.min(w, a.width); t = Math.min(t, a.height); const n = { x: Math.max(a.x, Math.min(b.x, a.x + a.width - w)), y: Math.max(a.y, Math.min(b.y, a.y + a.height - t)), width: w, height: t }; if (['x', 'y', 'width', 'height'].some((k) => n[k] !== b[k])) win.setBounds(n); };
-  if (fold) { if (!was) { cfg.wide = [b.width, b.height]; saveCfg(); } win.setMinimumSize(360, 120); set(was ? b.width : MINI, Math.round(h) + b.height - win.getContentBounds().height); }
-  else { const z = SIZE(), w = cfg.wide || [z.width, z.height]; set(Math.max(900, w[0]), Math.max(600, w[1])); win.setMinimumSize(900, 600); }
+  const b = where(), a = screen.getDisplayMatching(b).workArea, ms = (big) => (still ? 0 : big ? 360 : 240), go = (X, w, t, m, done) => { w = Math.min(w, a.width); t = Math.min(t, a.height); glide({ x: Math.max(a.x, Math.min(X, a.x + a.width - w)), y: Math.max(a.y, Math.min(b.y, a.y + a.height - t)), width: Math.round(w), height: Math.round(t) }, m, done); };
+  if (fold) { if (!slide && (!was || keep.rim == null)) keep.rim = Math.max(0, Math.min(60, win.getBounds().height - win.getContentBounds().height)); /* 창 테두리 몫. 움직이는 도중에는 값이 늦게 따라와서 가만히 있을 때 잰다 */ const H = Math.round(h) + (keep.rim || 0); win.setMinimumSize(360, 120); if (!was) { cfg.wide = [b.width, b.height]; saveCfg(); keep.shift = x != null ? Math.round(x - (MINI - r)) : 0; go(b.x + keep.shift, MINI, H, ms(true)); } else go(b.x, b.width, H, ms(false)); }
+  else { const z = SIZE(), w = cfg.wide || [z.width, z.height], W = Math.max(900, w[0]); go(b.x - (keep.shift ?? Math.round((W - b.width) * 0.45)), W, Math.max(600, w[1]), ms(true), () => { if (win && !win.isDestroyed() && !keep.fold) win.setMinimumSize(900, 600); }); }
   keep.fold = !!fold;
 }
 const BAR = 44; /* 창 위쪽 띠 높이. settings.css의 --bar와 같아야 한다 */
 function openSettings(intro) {
   if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const ink = artNow.colors.ink; /* 창은 바탕색으로 바로 뜨고, 그 위에 화면이 그려진다 */
-  win = keep.win = new BrowserWindow({ ...SIZE(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  win = keep.win = new BrowserWindow({ alwaysOnTop: !!cfg.top, ...SIZE(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   keep.fold = !!cfg.fold; win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !keep.opened })) }); keep.opened = true;
   const w = win, show = () => { if (!w.isDestroyed() && !w.isVisible()) w.show(); }; w.once('ready-to-show', show); setTimeout(show, 700); /* 첫 화면이 그려진 다음에 보여서 빈 창이 번쩍이지 않는다 */
   holdWin(); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 function holdWin() { const w = win; on(w, 'closed', () => { if (win === w) win = keep.win = null; }); on(w.webContents, 'did-finish-load', () => { if (!w.isDestroyed()) w.webContents.send('art', artNow); }); }
+const onTop = () => { if (win && !win.isDestroyed()) win.setAlwaysOnTop(!!cfg.top, 'floating'); }; /* 가사 창은 더 위(screen-saver)라서 이 창에 가리지 않는다 */
 function frame() { /* 창 틀 버튼 바탕을 화면 바탕색에 맞춘다 */
   if (!win || win.isDestroyed()) return; const ink = artNow.colors.ink; try { win.setBackgroundColor(ink); win.setTitleBarOverlay({ color: ink, symbolColor: '#ffffff', height: BAR }); } catch {}
 }
@@ -81,7 +92,12 @@ let artWant; async function showArt(url) { // 커버와 강조색을 두 창에 
   artWant = url; let a = null; try { a = url && (await loadArt(url)); } catch (e) { log('커버: ' + e.message); } if (artWant !== url) return;
   artNow = { url: a?.url || null, data: a?.data || null, colors: cfg.autoColor && a ? a.colors : fromHex(cfg.color) }; both('art', artNow); frame();
 }
-function setHidden(h) { hidden = h; h ? overlay.hide() : overlay.showInactive(); }
+/* 띄울 것이 없으면 가사 창을 아예 내린다. 게임 위에 빈 창이라도 떠 있으면 윈도우가 화면을 한 번 더 합쳐야 한다 */
+let lastVid = null, idleT = null; const busy = (v) => !!(moving || v.lines || v.ask || v.lost || v.finding || v.note || v.card);
+function setHidden(h) { hidden = h; clearTimeout(idleT); idleT = null; h || !busy(view) ? overlay.hide() : overlay.showInactive(); }
+function rest() { /* 사라지는 움직임이 끝날 시간을 주고 내린다. 다시 띄울 것이 생기면 바로 올린다 */
+  if (!overlay || hidden) return; if (busy(view)) { clearTimeout(idleT); idleT = null; if (!overlay.isVisible()) overlay.showInactive(); } else if (!idleT && overlay.isVisible()) idleT = setTimeout(() => { idleT = null; if (!busy(view)) overlay.hide(); }, 1200);
+}
 
 const act = {
   yes: () => engine.accept(), no: () => engine.reject(), faster: () => engine.nudge(0.1), slower: () => engine.nudge(-0.1),
@@ -101,7 +117,7 @@ function bindKeys() {
 function change(p) {
   Object.assign(cfg, p); saveCfg(); place(); overlay?.webContents.send('style', cfg);
   if ('keys' in p) bindKeys(); if ('color' in p || 'autoColor' in p) showArt(artWant);
-  if ('boot' in p && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!cfg.boot, args: ['--hidden'] });
+  if ('top' in p) onTop(); if ('boot' in p && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!cfg.boot, args: ['--hidden'] });
   if (p.precise === false) asr.stop(); if (p.precise === true && !asr.downloaded) asr.start();
   if ('longStyle' in p) { reader.longStyle = cfg.longStyle; engine.reloadLines(); }
 }
@@ -138,7 +154,7 @@ const calls = {
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
   openBrowser: (id) => { const b = browsers().find((x) => x.id === id); clipboard.writeText(`${id}://extensions`); if (b) require('child_process').spawn(b.exe, ['--new-tab'], { detached: true, stdio: 'ignore' }).unref(); return !!b; },
   search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => engine.lyrics.songs(await engine.find(q), 5).map((l) => { const n = names.quick(l[0].title, l[0].artist); return { ...slim(l[0]), vid: l[0].vid, main: l[0].ko || n.main, sub: l[0].ko ? n.main : n.sub }; }), pic: (x) => picOf({ title: String(x.title), artist: String(x.artist), duration: +x.duration || 0, vid: /^[\w-]{11}$/.test(x.vid) ? x.vid : null }),
-  chooseId: (id) => engine.take(id), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
+  notThis: () => engine.notThis(), chooseId: (id) => engine.take(id), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
   webq: (q) => link.send({ type: 'openTab', url: 'https://search.naver.com/search.naver?query=' + encodeURIComponent(String(q).slice(0, 80) + ' 가사') }),
   word: (k, v) => { k = String(k || '').trim(); if (!k) return; if (v) store.data.words[k] = String(v).trim(); else delete store.data.words[k]; store.save(); reader.setWords(store.data.words); engine.reloadLines(); },
   extFolder: () => { clipboard.writeText(EXT); shell.showItemInFolder(path.join(EXT, 'manifest.json')); }, dataFolder: () => shell.openPath(DIR), forgetVideo: () => engine.forgetVideo(),
@@ -146,20 +162,22 @@ const calls = {
 function pushStatus() { const r = engine.seg?.raw, v = view; const t = want || (r && String(r.lyricId).startsWith('shz-') ? r : null); link.status({ ask: v.ask && { title: v.ask.title, artist: [v.ask.sub, v.ask.artist].filter(Boolean).join(' / ') }, song: r && { title: r.nm?.main || r.title, artist: [r.nm?.sub, r.nm?.artist || r.artist].filter(Boolean).join(' / ') }, want: t && { title: t.nm?.main || t.title, sub: t.st || t.title } }); }
 
 
-const boot = async () => { reader = new Reader(); await reader.init(); }; /* 오래 걸리는 사전 읽기. 아직 아무것도 건드리지 않는다 */
-const greet = async () => { openSettings(true); await new Promise((r) => { win.once('ready-to-show', r); setTimeout(r, 700); }); }; /* 창을 먼저 띄우고, 첫 화면이 그려진 뒤에 사전을 읽는다 */
+const boot = async () => { reader = new Reader(); }; /* 아직 아무것도 건드리지 않는다. 일본어 사전은 일본 노래가 나올 때 올린다 */
+const greet = async () => { openSettings(true); await new Promise((r) => { win.once('ready-to-show', r); setTimeout(r, 700); }); }; /* 창을 먼저 띄우고, 첫 화면이 그려진 뒤에 나머지를 켠다 */
 /** carry: 옛 알맹이가 넘겨준 것. 처음 켤 때는 없다 */
 async function start(carry = null) {
   readCfg(); touched = carry?.touched || null; store = new Store(path.join(DIR, 'learned.json')); reader.longStyle = cfg.longStyle; reader.setWords(store.data.words);
   link = new Link(); names = new Names({ reader, store }); asr = carry?.asr || new Asr(path.join(DIR, 'models')); asr.on('log', log); fs.mkdirSync(path.join(DIR, 'models'), { recursive: true });
   engine = new Engine({ names, asr, capture: (s) => link.capture(s), recognize: shazam.recognize, lyrics: new Lyrics(), trackDuration: appleDuration, localize: shazam.localize, reader, store, settings: cfg });
-  link.on('state', (s) => engine.onState(s)); link.on('gone', () => engine.stop()); link.on('log', log); engine.on('log', log);
+  link.on('state', (s) => { if (s?.videoId !== lastVid) { lastVid = s?.videoId; reader.ahead(`${s?.title || ''} ${s?.channel || ''}`); } engine.onState(s); }); link.on('gone', () => engine.stop()); link.on('log', log); engine.on('log', log);
   link.on('link', (on) => { clearTimeout(graceT); linked = on; if (!on) { extVer = null; engine.stop(); } });
   link.on('hello', (m) => { extVer = m.v; if (m.v !== EXT_VER) { if (!link.told) { link.told = true; link.send({ type: 'reload' }); } } else if (!cfg.seen) change({ seen: true }); });
   link.on('page', (m) => { const t = want || engine.seg?.raw; const n = t ? engine.setText(m.text, t) : 0; if (n) want = null; link.send({ type: 'imported', n, title: t?.nm?.main || t?.title }); pushStatus(); }); link.on('fail', (e) => { portFail = true; log(e); });
   link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', () => openSettings());
-  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; if (P?.length > 1) for (const x of P) if (!x.pic) picOf(x.list[0] || { title: x.title, artist: x.artist, duration: x.adur }).then((d) => { x.pic = d; engine.last = ''; }, () => {}); });
-  engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
+  const pic = (x, like) => { if (!x.pic) (async () => (like.art && (await loadThumb(like.art).catch(() => null))) || picOf(like))().then((d) => { x.pic = d; engine.last = ''; }, () => {}); };
+  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; for (const x of P?.length > 1 ? P : [c]) pic(x, { title: x.title, artist: x.artist, duration: x.adur, ...x.list[0], art: x.st?.art }); });
+  engine.on('confirm', (c) => { log(`처음 듣는 곡: ${c.title} / ${c.artist}`); pic(c, c); });
+  engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); rest(); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
     hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
   }
@@ -171,15 +189,15 @@ async function start(carry = null) {
   if (cfg.precise === true && !asr.downloaded && asr.state !== 'downloading') asr.start();
   const raw = !app.isPackaged && process.env.HEUNGEOL_UPD; if (app.isPackaged || raw) { upd ??= new Updater({ dirs: { app: __dirname, extension: EXT }, pkg: path.join(__dirname, '..', 'package.json'), tmp: path.join(DIR, 'update'), ...(raw ? { raw } : {}) }); later(raw ? 300 : 8000, () => upd.state !== 'failed' && upd.check()); every(12 * 3600e3, () => upd.check()); }
   if (!carry) showArt(null); ready = true;
-  if (carry && win && !win.isDestroyed()) { holdWin(); const b = win.getBounds(), z = SIZE(); if (carry.version && Math.abs(b.width - 1180) < 3 && Math.abs(b.height - 820) < 3 && !win.isMaximized()) win.setBounds({ x: b.x - Math.round((z.width - 1180) / 2), y: Math.max(0, b.y - Math.round((z.height - 820) / 2)), ...z }); /* 1.3.0의 기본 크기 그대로였으면 새 기본 크기로 */ if (carry.version) win.loadFile(path.join(__dirname, 'settings.html'), { query: { v: VER }, hash: 'updated=' + VER }); } /* 주소가 달라져야 새 파일로 다시 읽는다 */
+  if (carry && win && !win.isDestroyed()) { holdWin(); onTop(); const b = win.getBounds(), z = SIZE(); if (carry.version && Math.abs(b.width - 1180) < 3 && Math.abs(b.height - 820) < 3 && !win.isMaximized()) win.setBounds({ x: b.x - Math.round((z.width - 1180) / 2), y: Math.max(0, b.y - Math.round((z.height - 820) / 2)), ...z }); /* 1.3.0의 기본 크기 그대로였으면 새 기본 크기로 */ if (carry.version) win.loadFile(path.join(__dirname, 'settings.html'), { query: { v: VER }, hash: 'updated=' + VER }); } /* 주소가 달라져야 새 파일로 다시 읽는다 */
   if (process.env.HEUNGEOL_TEST && !app.isPackaged && !carry) require(process.env.HEUNGEOL_TEST)({ engine, overlay, win, cfg, change, logs, store, keep, call, upd });
 }
 /** 밖에 걸어 둔 것을 모두 풀고, 새 알맹이가 이어받을 것을 돌려준다. 다시 start()로 켤 수도 있다 */
 async function stop(files = []) {
-  ready = false; if (moving) moveMode(false); for (const f of off.splice(0)) f(); clearTimeout(graceT); globalShortcut.unregisterAll(); if (sT) writeCfg();
+  ready = false; if (moving) moveMode(false); if (slide) { clearInterval(slide.t); if (win && !win.isDestroyed()) win.setBounds(slide.n); slide.done?.(); slide = null; } for (const f of off.splice(0)) f(); clearTimeout(graceT); clearTimeout(idleT); idleT = null; globalShortcut.unregisterAll(); if (sT) writeCfg();
   const same = asr && !files.some((f) => /^app\/asr/.test(f)), carry = { st: engine?.st, hidden, want, linked, extVer, artNow, artWant, asr: same ? asr : null };
   engine?.removeAllListeners(); engine?.stop(); asr?.removeAllListeners(); if (!same) asr?.stop(); if (store) { store.flush(); store.file = null; } /* 옛 알맹이에 남은 일이 나중에 끝나도 새 기록을 덮어쓰지 못하게 */
-  link?.removeAllListeners(); link?.on('fail', () => {}); await link?.close(); return carry;
+  link?.removeAllListeners(); link?.on('fail', () => {}); await link?.close(); reader?.rest(); return carry;
 }
 const quit = () => { globalShortcut.unregisterAll(); if (sT) writeCfg(); store?.flush(); link?.close(); asr?.stop(); };
 const call = (name, ...a) => (ready && Object.hasOwn(calls, name) ? calls[name](...a) : null); /* 준비되기 전에는 null. 설정 창이 곧 다시 묻는다 */

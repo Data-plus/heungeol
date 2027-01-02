@@ -13,6 +13,7 @@ function parseLrc(txt) { txt = clean(txt || '');
     const ts = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)]; if (!ts.length) continue;
     const text = raw.replace(/\[[\d:.]+\]/g, '').replace(/<[\d:.]+>/g, '').replace(/\s+/g, ' ').trim();
     if (/^[\[【][^\]】]*[\]】]$/.test(text)) continue; // [Verse 1], [가수 "곡명" 가사] 같은 안내 문구는 부르는 말이 아니다
+    if (/^(作[词詞]|作曲|[编編]曲|制作人?|製作人?|监制|混音|母带|录音|演唱|词|詞|曲|lyrics? by|composed by|arranged by|produced by|lyricist|composer|arranger|producer)\s*[:：]/i.test(text)) continue; // 만든 사람 이름
     for (const m of ts) out.push({ t: +m[1] * 60 + parseFloat(m[2].replace(':', '.')), text });
   }
   out.sort((a, b) => a.t - b.t);
@@ -48,6 +49,8 @@ function alike(a, b) {
   const f = (x) => { if (!LINES.has(x)) { if (LINES.size > 400) LINES.clear(); LINES.set(x, new Set(parseLrc(x).map((l) => l.text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()).filter((t) => t.length > 2))); } return LINES.get(x); }, x = f(a), y = f(b); let n = 0; for (const k of x) if (y.has(k)) n++; return n > 2 && n >= Math.min(x.size, y.size) * 0.5;
 }
 
+/** 가사 서버에는 "&lt;/3"처럼 웹 기호로 바뀐 채 올라온 이름이 있다 */
+const unesc = (s) => s.replace(/&(lt|gt|amp|quot|#0?39|apos|nbsp);/g, (_, k) => ({ lt: '<', gt: '>', amp: '&', quot: '"', nbsp: ' ' })[k] || "'"), plainText = (j) => { for (const r of Array.isArray(j) ? j : j ? [j] : []) for (const k of ['trackName', 'artistName', 'albumName', 'plainLyrics', 'syncedLyrics']) if (typeof r?.[k] === 'string' && r[k].includes('&')) r[k] = unesc(r[k]); return j; };
 class Lyrics {
   constructor(fetchImpl = fetch) { this.fetch = fetchImpl; this.cache = new Map(); this.crowd = new Crowd(fetchImpl); }
   async _get(p, params) {
@@ -57,7 +60,7 @@ class Lyrics {
       try {
         const r = await this.fetch(url, { headers: UA, signal: AbortSignal.timeout(i ? 12000 : 7000) });
         if (r.status === 404) return null;
-        if (r.ok) { const j = await r.json(); this.cache.set(url, j); if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value); return j; }
+        if (r.ok) { const j = plainText(await r.json()); this.cache.set(url, j); if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value); return j; }
       } catch (e) { if (i === 2) throw e; }
       await new Promise((s) => setTimeout(s, 600 * (i + 1)));
     }
@@ -216,4 +219,4 @@ async function appleDuration(hit, fetchImpl = fetch) {
     return j.results?.[0]?.trackTimeMillis ? j.results[0].trackTimeMillis / 1000 : null;
   } catch { return null; }
 }
-module.exports = { Lyrics, alike, mergeLrc, parseLrc, appleDuration };
+module.exports = { Lyrics, unesc, alike, mergeLrc, parseLrc, appleDuration };

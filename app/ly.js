@@ -12,8 +12,9 @@ function lyRow(l, c, o) {
   const r = mk('div', 'row ' + c), n = mk('span', 'ln'); n.append(mk('span', 'b', l ? l.ko : ' ')); if (l?.ko) r.dataset.k = (o.jump ?? '') + ':' + (l.k ?? l.ko);
   const el = c === 'cur' ? o.el : o.pel, left = c === 'prev' && l?.dur ? l.dur - el : 0; // 앞줄에서 아직 남은 노래 시간
   const gone = c === 'prev' ? (left > 0 ? -left * 1000 : Math.min(o.since ?? 1e9, -left * 1000)) : 0; // 앞줄의 색이 빠지기 시작한 지 몇 ms
-  if (l?.ko && o.sweep !== false && (c === 'cur' || (c === 'prev' && l.dur && gone < FADE))) {
-    const f = mk('span', 'f', l.ko); f.setAttribute('aria-hidden', 'true'); if (o.full) f.style.clipPath = `inset(-90% ${100 - o.full}% -90% 0)`; else if (c === 'cur' || left > 0) sing(f, l, el, o); else f.style.clipPath = 'none'; n.append(f);
+  if (o.still) r.classList.add('still');
+  if (l?.ko && (o.still || o.sweep !== false) && (c === 'cur' || (c === 'prev' && !o.still && l.dur && gone < FADE))) {
+    const f = mk('span', 'f', l.ko); f.setAttribute('aria-hidden', 'true'); if (o.full) f.style.clipPath = `inset(-90% ${100 - o.full}% -90% 0)`; else if (o.still) f.style.clipPath = 'none'; else if (c === 'cur' || left > 0) sing(f, l, el, o); else f.style.clipPath = 'none'; n.append(f);
     if (c === 'prev') { r.classList.toggle('on', left > 0); r.left = Math.max(0, left * 1000); if (!o.paused) f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, delay: -gone, fill: 'both' }); }
   }
   r.append(n); if (c === 'cur' && o.orig && (l?.orig || o.dual)) r.append(mk('small', '', l?.orig || '\u00a0')); return r; // 원문이 없는 줄도 자리는 비워 둬서 높이가 그대로다
@@ -50,9 +51,9 @@ function wideOf(box, o) {
   const t = mk('div', box.className); t.style.cssText = box.style.cssText + ';position:absolute;visibility:hidden;width:max-content;max-width:none;left:0;top:0'; const r = lyRow({ ko: ref }, 'cur', { sweep: false }); t.append(r); box.parentElement.append(t);
   const w = Math.ceil(r.firstChild.getBoundingClientRect().width * f); t.remove(); if (wides.size > 400) wides.clear(); wides.set(k, w); return w;
 }
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-/** o: {theme,rows,orig,size,bg,art,el,sweep,full,wide,dual,jump}, L: {i,prev,cur,next,next2,count}
- *  dual(원문이 따로 있는 곡)이면 원문 자리를 늘 비워 두고, wide(폭의 기준이 될 줄)를 주면 줄이 바뀌어도 가로세로 크기가 변하지 않는다. glide를 주면 줄이 바뀔 때 부드럽게 넘어간다 */
+const calmQ = matchMedia('(prefers-reduced-motion: reduce)'), calm = { off: false, get matches() { return this.off || calmQ.matches; } }; /* off: 움직이는 효과를 꺼 둔 가사 창 */
+/** o: {theme,rows,orig,size,bg,art,el,sweep,still,full,wide,dual,jump}, L: {i,prev,cur,next,next2,count}
+ *  dual(원문이 따로 있는 곡)이면 원문 자리를 늘 비워 두고, wide(폭의 기준이 될 줄)를 주면 줄이 바뀌어도 가로세로 크기가 변하지 않는다. glide를 주면 줄이 바뀔 때 부드럽게 넘어간다. still이면 움직이지 않고 지금 줄을 처음부터 부른 색으로 그린다 */
 function drawLy(box, L, o) {
   const id = (o.jump ?? '') + ':' + L.i, T = performance.now(); if (!o.glide || calm.matches) box.step = null; else if (box.at !== id) box.step = { from: box.at != null ? snap(box) : [], t: T }; box.at = o.glide ? id : null; // 넘어가는 도중에 다시 그려도(커버 도착 등) 움직임이 이어진다
   const step = box.step && T - box.step.t < MOVE ? box.step : null; o = { ...o, since: box.step ? T - box.step.t : 1e9 };
@@ -72,18 +73,27 @@ function drawLy(box, L, o) {
   for (const r of rows) if (r.left) { const a = step?.from.find((y) => y.k && y.k === r.dataset.k)?.op ?? 0, hi = +getComputedStyle(r).opacity; r.classList.remove('on'); const lo = +getComputedStyle(r).opacity; r.classList.add('on'); // 앞줄을 아직 부르는 중: 다 부를 때까지 밝게 두었다가 가라앉힌다
     const s = o.since, end = r.left + (s < MOVE ? s : 0), D = end + FADE, m = Math.min(MOVE, end); if (!o.paused) { const k = r.animate([{ opacity: s < MOVE ? a : hi, easing: 'ease-out' }, { opacity: hi, offset: m / D }, { opacity: hi, offset: end / D, easing: 'ease-in-out' }, { opacity: lo }], { duration: D, fill: 'forwards' }); if (s < MOVE) k.currentTime = s; } }
 }
+/* 앨범 그림 아래쪽에서 많이 쓰인 색을 어둡게 해서 카드 바탕(--t)으로. 색이 있는 점일수록 크게 친다 */
+function tint(img, card) {
+  try {
+    const k = document.createElement('canvas'), g = k.getContext('2d', { willReadFrequently: true }); k.width = k.height = 16; g.drawImage(img, 0, 0, 16, 16); const d = g.getImageData(0, 8, 16, 8).data, a = [0, 0, 0]; let n = 0;
+    for (let i = 0; i < d.length; i += 4) { const hi = Math.max(d[i], d[i + 1], d[i + 2]), w = 0.06 + (hi - Math.min(d[i], d[i + 1], d[i + 2])) / 255; n += w; for (let j = 0; j < 3; j++) a[j] += d[i + j] * w; }
+    const [R, G, B] = a.map((x) => x / n / 255), hi = Math.max(R, G, B), lo = Math.min(R, G, B), c = hi - lo, h = !c ? 0 : hi === R ? ((G - B) / c + 6) % 6 : hi === G ? (B - R) / c + 2 : (R - G) / c + 4, s = c / (1 - Math.abs(hi + lo - 1) || 1);
+    card.style.setProperty('--t', `hsl(${Math.round(h * 60)} ${Math.round(Math.min(0.46, s * 0.8) * 100)}% ${Math.round(13 + (hi + lo) * 3)}%)`);
+  } catch {}
+}
 /**
  * 미니 카드: 후보를 앨범 그림 카드로 나란히. picks: [{title, sub, artist, pic}], pick이 있으면 누를 수 있는 단추가 된다
  * 같은 후보를 다시 그릴 때는 늦게 온 그림만 끼워 넣는다(나타나는 움직임이 다시 시작되지 않게)
  */
 function drawDeck(box, picks, pick) {
-  const k = JSON.stringify(picks.map((x) => [x.title, x.artist])); box.classList.add('deck'); box.style.setProperty('--n', picks.length);
-  if (box.dataset.deck !== k) { box.dataset.deck = k; box.replaceChildren(...picks.map((x, i) => { const c = mk(pick ? 'button' : 'div', 'cd'), p = mk('div', 'pic'); c.style.setProperty('--k', i); let h = 0; for (const y of x.title + x.artist) h = (h * 31 + y.codePointAt(0)) % 360; p.style.setProperty('--h', h); p.append(mk('i', '', '♪'), mk('kbd', '', String(i + 1))); c.append(p, mk('b', '', x.title), mk('small', '', x.artist)); if (pick) { c.type = 'button'; c.title = [x.title, x.sub, x.artist].filter(Boolean).join(' / '); c.onclick = () => pick(i, c); } return c; })); }
-  picks.forEach((x, i) => { const p = box.children[i]?.firstChild; if (x.pic && p && !p.querySelector('img')) { const m = mk('img'); m.alt = ''; m.src = x.pic; p.insertBefore(m, p.querySelector('kbd')); }
-    const c = box.children[i]; if (c && !!x.heard !== c.classList.contains('ear')) { c.classList.toggle('ear', !!x.heard); if (x.heard) p.append(mk('em', '', '소리로 찾음')); else p.querySelector('em')?.remove(); } });
+  const k = JSON.stringify(picks.map((x) => [x.title, x.artist])); box.classList.add('deck'); box.classList.toggle('solo', picks.length === 1); box.style.setProperty('--n', picks.length);
+  if (box.dataset.deck !== k) { box.dataset.deck = k; box.replaceChildren(...picks.map((x, i) => { const c = mk(pick ? 'button' : 'div', 'cd'), p = mk('div', 'pic'); c.style.setProperty('--k', i); let h = 0; for (const y of x.title + x.artist) h = (h * 31 + y.codePointAt(0)) % 360; c.style.setProperty('--h', h); p.append(mk('i')); c.append(p, mk('kbd', '', String(i + 1)), mk('b', '', x.title), mk('small', '', x.artist)); if (pick) { c.type = 'button'; c.title = [x.title, x.sub, x.artist].filter(Boolean).join(' / '); c.onclick = () => pick(i, c); } return c; })); }
+  picks.forEach((x, i) => { const p = box.children[i]?.firstChild; if (x.pic && p && !p.querySelector('img')) { const m = mk('img'); m.alt = ''; m.onload = () => tint(m, p.parentElement); m.src = x.pic; p.append(m); }
+    const c = box.children[i]; if (c && !!x.heard !== c.classList.contains('ear')) { c.classList.toggle('ear', !!x.heard); if (x.heard) c.append(mk('em', '', '소리로 찾음')); else c.querySelector('em')?.remove(); } });
 }
 /** 카드 묶음 위에 적는 말과 누를 키 */
-const deckSay = (P) => { const i = P.findIndex((x) => x.heard); return i < 0 ? ['이 중에 있나요?', `Ctrl+Alt+1${P.length > 1 ? '~' + P.length : ''}`] : ['소리로 찾았어요', `맞으면 Ctrl+Alt+${i + 1}`]; };
+const deckSay = (P, q) => { if (q?.one) return [q.again ? '다시 들어도 이 노래로 들려요' : '이 노래 맞나요?', ''];  const i = P.findIndex((x) => x.heard); return i < 0 ? ['이 중에 있나요?', `Ctrl+Alt+1${P.length > 1 ? '~' + P.length : ''}`] : ['소리로 찾았어요', `맞으면 Ctrl+Alt+${i + 1}`]; };
 /** 고른 카드는 커지고 나머지는 내려가며 사라진다 */
 function choose(box, i) { [...box.children].forEach((c, j) => c.classList.add(i == null ? 'bye' : i === j ? 'hit' : 'bye')); }
 function setColors(el, c) { for (const k of ['a', 'al', 'ad', 'ad2', 'dk']) el.style.setProperty('--' + k, c[k]); }

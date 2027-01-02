@@ -39,7 +39,7 @@ test('음악 인식 서버가 계속 안 되면 노랫소리로 맞춘다', asyn
   const { first, wrong } = await see({ title: MV, lines: B, t0: 20, to: 165, hear: () => ({ status: 'error', code: 503 }) }); assert.deepEqual(wrong, []); assert.ok(first && first < 110, String(first));
 });
 test('위치를 찾는 동안에는 진행 표시가 나오고, 찾으면 가사로 바뀐다', async () => {
-  const p = []; let gap = 0, both = 0; await see({ title: LIVE, t0: 20, to: 90, tick: (e) => { const v = e.view(); if (v.finding) p.push(v.finding.p); if (v.finding && v.lines) both++; if (e.seg && !v.finding && !v.lines && !e._placed()) gap++; } });
+  const p = []; let gap = 0, both = 0; await see({ title: LIVE, t0: 20, to: 90, ask: 'never', tick: (e) => { const v = e.view(); if (v.finding) p.push(v.finding.p); if (v.finding && v.lines) both++; if (e.seg && !v.finding && !v.lines && !e._placed()) gap++; } });
   assert.ok(p.length > 100); assert.equal(both, 0); assert.equal(gap, 0); assert.ok(p.every((x, i) => !i || x >= p[i - 1]), '게이지가 뒤로 가지 않는다'); assert.ok(Math.max(...p) <= 0.92 && Math.max(...p) > 0.4);
 });
 test('잘 맞은 곡은 계속 받아쓰지 않는다: 음원은 그만 듣고, 커버는 가끔만 확인한다', async () => {

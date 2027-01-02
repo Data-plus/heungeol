@@ -7,9 +7,9 @@ var BOOT = {}; try { var H = decodeURIComponent(location.hash.slice(1)); if (/^u
 <link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="ly.css"><link rel="stylesheet" href="settings.css">
 <body class="boot">
 <div id="glow"><i id="gla"></i></div>
-<header id="bar"><b id="brand">흥얼</b><span id="link"><i></i><span id="linkt"></span></span><button id="hid" hidden>가사를 숨겨 뒀어요. 다시 보이기</button><button id="new" hidden><span id="newt"></span><i id="newg"></i></button><span id="okv" role="status" hidden></span></header>
+<header id="bar"><b id="brand">흥얼</b><span id="link"><i></i><span id="linkt"></span></span><button id="hid" hidden>가사를 숨겨 뒀어요. 다시 보이기</button><button id="new" hidden><span id="newt"></span><i id="newg"></i></button><span id="okv" role="status" hidden></span><div id="wins"><button id="fold" aria-controls="lines"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2.8"/><path d="M4.7 5.9h6.6"/><path d="M4.7 8.5h6.6"/><path d="M4.7 11.1h3.9"/></svg><span></span></button><button id="pin" aria-pressed="false" aria-label="항상 위에" title="이 창을 항상 위에 두기"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 1.8h5.6M6.2 1.8v4.3L3.9 8.9v1.2h8.2V8.9L9.8 6.1V1.8M8 10.1v4.1"/></svg></button></div></header>
 <main id="stage">
-  <header id="now"><img id="cov" alt=""><div><p id="state"><i id="ear" hidden><i></i><i></i><i></i><i></i></i><span id="statet"></span></p><h1 id="ttl"></h1><p id="sub"></p><p id="art"></p><div id="wg" class="gauge" hidden><i></i></div></div><button id="fold" class="btn" aria-controls="lines"><span></span><i></i></button></header>
+  <header id="now"><img id="cov" alt=""><div><p id="state"><i id="ear" hidden><i></i><i></i><i></i><i></i></i><span id="statet"></span></p><h1 id="ttl"></h1><p id="sub"></p><p id="art"></p><div id="wg" class="gauge" hidden><i></i></div></div><button id="not" hidden aria-label="이 노래 아니에요" title="이 노래 아니에요. 다른 노래를 찾습니다"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg><span>이 노래 아니에요</span></button></header>
   <div id="askbox" hidden></div><div id="offer" hidden></div>
   <div id="idle" hidden>
     <p class="say" id="say"></p>
@@ -30,12 +30,13 @@ var BOOT = {}; try { var H = decodeURIComponent(location.hash.slice(1)); if (/^u
     <div class="rw"><span>줄 수</span><div class="seg" data-k="rows" role="group" aria-label="줄 수"><button data-v="2">2줄</button><button data-v="3">3줄</button><button data-v="4">4줄</button></div></div>
     <div class="rw"><span>색</span><div class="seg" data-k="autoColor" role="group" aria-label="색"><button data-v="true">앨범 색 따라가기</button><button data-v="false">직접 고르기</button></div></div>
     <div class="rw" id="cf"><span></span><div id="sw"></div></div>
+    <label class="rw tog"><span class="lb"><b>움직이는 효과</b><small>게임할 때는 꺼 두는 쪽이 가볍습니다.</small></span><button class="tg" role="switch" data-sw="fx" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
   </div>
   <details id="more" class="blk"><summary>세부 조정</summary><div class="in">
     <div class="rw"><span>진하기</span><label class="rng"><input type="range" data-r="opacity" min="25" max="100" aria-label="진하기"><output></output></label></div>
     <div class="rw"><span>뒷배경</span><label class="rng"><input type="range" data-r="bg" min="0" max="85" aria-label="뒷배경"><output></output></label></div>
     <label class="rw tog"><span class="lb"><b>원문도 같이 보기</b></span><button class="tg" role="switch" data-sw="orig" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
-    <label class="rw tog"><span class="lb"><b>부르는 만큼 색 채우기</b></span><button class="tg" role="switch" data-sw="sweep" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
+    <label class="rw tog" id="swp"><span class="lb"><b>부르는 만큼 색 채우기</b></span><button class="tg" role="switch" data-sw="sweep" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
     <div class="rw" id="dspf"><span>모니터</span><div class="sel"><select id="dsp" aria-label="가사를 띄울 모니터"></select></div></div>
   </div></details>
 </section>
@@ -60,7 +61,7 @@ var BOOT = {}; try { var H = decodeURIComponent(location.hash.slice(1)); if (/^u
 <section data-p="etc" id="p-etc" role="tabpanel" aria-labelledby="t-etc" hidden>
   <div class="blk" id="ur" hidden><div class="card"><b id="uv"></b><p id="un" hidden></p><div id="ug" class="gauge" hidden><i></i></div><p class="hint" id="us" role="status" hidden></p><button class="btn pri full" id="up"></button></div></div>
   <div class="blk"><h2>노래 찾기</h2>
-    <label class="rw tog"><span class="lb"><b>처음 듣는 노래는 물어보기</b><small>끄면 묻지 않고 바로 가사를 띄웁니다.</small></span><button class="tg" role="switch" data-sw="askMode" data-on="new" data-off="never" aria-checked="false"><i></i><i></i></button></label>
+    <label class="rw tog"><span class="lb"><b>처음 듣는 노래는 물어보기</b><small>대답이 없으면 8초 뒤에 시작합니다.</small></span><button class="tg" role="switch" data-sw="askMode" data-on="new" data-off="never" aria-checked="false"><i></i><i></i></button></label>
     <label class="rw tog"><span class="lb"><b>정밀 싱크</b><small id="asr"></small></span><button class="tg" role="switch" data-sw="precise" data-on="true" data-off="false" aria-checked="false"><i></i><i></i></button></label>
   </div>
   <div class="blk"><h2>독음</h2>

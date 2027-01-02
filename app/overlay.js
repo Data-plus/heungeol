@@ -1,4 +1,4 @@
-const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0, deck = null, hold = 0, holdT = 0, swap = 0, swapT = 0;
+const $ = (i) => document.getElementById(i); let cfg = { fx: false, rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0, deck = null, hold = 0, holdT = 0, swap = 0, swapT = 0;
 const HOW = { where: ['노래에 맞추는 중', '노래에 맞추는 중'], ear: ['노랫소리에 맞추는 중', '노래를 따라가고 있어요'], write: ['들으면서 가사를 만드는 중', '들으면서 가사를 만드는 중'] };
 const SAMPLE = { i: 'm', prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
 const keyName = (k) => (k || '').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓');
@@ -20,7 +20,7 @@ function waiting() {
     clearTimeout(swapT); swap = 0; if (st !== 'on') W.className = 'on'; $('wn').textContent = v.song?.main || ''; $('wh').textContent = HOW[F.how][F.long ? 1 : 0]; W.style.setProperty('--p', Math.max(0.06, F.p)); W.style.setProperty('--ws', cfg.size);
     const im = W.querySelector('img'), a = v.song?.art && art.url === v.song.art && art.data; if (a) { if (im.src !== a) im.src = a; } else im.removeAttribute('src'); return;
   }
-  if (st !== 'on') return; const ok = !!v.lines || !!(v.song && !v.ask); W.className = ok ? 'done' : 'bye'; const ms = calm.matches ? 0 : ok ? 440 : 220; swap = ok ? performance.now() + ms : 0; clearTimeout(swapT); swapT = setTimeout(() => { swap = 0; W.className = ''; lastLy = ''; draw(); }, ms);
+  if (st !== 'on') return; const ok = !!v.lines || !!(v.song && !v.ask); W.className = ok ? 'done' : 'bye'; const ms = calmQ.matches ? 0 : ok ? 440 : 220; swap = ok ? performance.now() + ms : 0; clearTimeout(swapT); swapT = setTimeout(() => { swap = 0; W.className = ''; lastLy = ''; draw(); }, ms);
 }
 function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰 스르르 늘고 준다. 도중에 다시 그려도(글꼴·커버 도착) 이어진다 */
   const b = $('ly'), id = b.at, was = b.firstChild && id ? b.getBoundingClientRect() : null, T = performance.now(); size?.a.cancel(); paint(); layout(); if (!b.firstChild || !b.at || calm.matches) return void (size = null);
@@ -31,7 +31,7 @@ function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰
 function paint() {
   const P = v.ask?.picks, D = $('deck'); if (P) deck = P; else if (deck) { // 고른 카드가 커졌다가 곡 카드로 넘어간다
     const i = v.song ? deck.findIndex((x) => x.title === v.song.main) : -1; deck = null; choose(D, i < 0 ? null : i); $('pick').classList.add('off'); hold = performance.now() + (i < 0 ? 240 : 640); clearTimeout(holdT); holdT = setTimeout(() => { hold = 0; $('pick').className = 'pop'; D.replaceChildren(); delete D.dataset.deck; lastTop = ''; draw(); }, hold - performance.now()); }
-  if (P) { clearTimeout(holdT); hold = 0; $('pick').className = 'pop on' + (v.ask.small ? ' small' : ''); drawDeck(D, P); const [say, how] = deckSay(P); $('hows').textContent = say; $('how').textContent = how; $('hown').textContent = keyName(cfg.keys.no); }
+  if (P) { clearTimeout(holdT); hold = 0; $('pick').className = 'pop on' + (v.ask.small ? ' small' : ''); drawDeck(D, P); const one = v.ask.one, [say, how] = deckSay(P, v.ask); $('hows').textContent = say; $('how').textContent = one ? keyName(cfg.keys.yes) : how.replace('맞으면 ', ''); $('hw').textContent = one || how.startsWith('맞') ? '맞아요' : '고르기'; $('hx').textContent = one ? '아니에요' : '없어요'; $('left').textContent = v.ask.left ? `${v.ask.left}초 뒤 시작` : ''; $('hown').textContent = keyName(cfg.keys.no); $('hno').hidden = !cfg.keys.no; }
   const showCard = v.card && v.song && !v.ask && !v.note && !hold, one = v.ask && !P && !hold ? v.ask : null, lost = !v.ask && !v.note && !hold && v.lost, k = JSON.stringify([one, !!P, lost, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no, cfg.keys.find]);
   if (k !== lastTop) {
     lastTop = k; const a = $('ask'), c = $('card'), n = $('note');
@@ -49,12 +49,12 @@ function paint() {
     out = box.animate([{ opacity: getComputedStyle(box).opacity }, { opacity: 0 }], { duration: 320, easing: 'ease-in', fill: 'forwards' }); out.onfinish = () => { gone(); layout(); }; return; }
   if (out) { const a = out; out = null; a.onfinish = null; a.cancel(); } // 사라지는 중에 다시 나오면 되돌린다
   const late = v.paused ? 0 : ((performance.now() - at) / 1000) * (L.rate || 1); // 글꼴·커버가 늦게 와서 다시 그릴 때도 색 채우기가 이어지게
-  drawLy(box, L, { ...cfg, art: art.data, el: (L.el || 0) + late, pel: (L.pel || 0) + late, rate: L.rate, paused: v.paused, max: innerWidth - 28, wide: v.wide || (moving ? SAMPLE.cur.ko : ''), dual: v.lines ? v.dual : true, jump: v.jump, glide: !moving });
+  drawLy(box, L, { ...cfg, art: art.data, el: (L.el || 0) + late, pel: (L.pel || 0) + late, rate: L.rate, paused: v.paused, max: innerWidth - 28, wide: v.wide || (moving ? SAMPLE.cur.ko : ''), dual: v.lines ? v.dual : true, jump: v.jump, glide: !moving, still: !cfg.fx });
 }
 hum.on('view', (x) => { v = x; at = performance.now(); draw(); });
 hum.on('art', (x) => { art = x; setColors(document.documentElement, x.colors); lastTop = ''; draw(); });
 const FONT = { neon: 'Dongle', pen: 'NanumPen', story: 'GowunBatang' };
-hum.on('style', (c) => { cfg = c; document.fonts.load(`700 40px ${FONT[c.theme] || 'Pretendard'}`, '가사'); // 첫 줄부터 제 글꼴로 재도록 미리 읽어 둔다
+hum.on('style', (c) => { cfg = c; calm.off = !c.fx; document.body.classList.toggle('still', !c.fx); document.fonts.load(`700 40px ${FONT[c.theme] || 'Pretendard'}`, '가사'); // 첫 줄부터 제 글꼴로 재도록 미리 읽어 둔다
   document.body.style.opacity = c.opacity / 100; draw(); });
 addEventListener('resize', () => { lastLy = ''; draw(); }); document.fonts.ready.then(() => { lastLy = ''; draw(); });
 document.fonts.addEventListener('loadingdone', () => { wides.clear(); lastLy = ''; draw(); });

@@ -1,7 +1,6 @@
 // 일본어 가사 → 한글 독음. 형태소 분석(ipadic)으로 한자 읽기를 얻고, 노래 박자(모라)에 맞춰 적는다.
 const { clean, plain, fill } = require('./kanji');
-const path = require('path');
-const kuromoji = require('@sglkc/kuromoji');
+const { Dict } = require('./dict');
 
 const KANA = /[\u3041-\u3096\u30a1-\u30fa]/, KANJI = /[\u3400-\u9fff々〆ヶ]/;
 const isJapanese = (s) => KANA.test(s);
@@ -75,12 +74,13 @@ const NUM = { '0': 'ゼロ', '1': 'イチ', '2': 'ニ', '3': 'サン', '4': 'ヨ
 const LYRIC_FIX = { 紅蓮華: 'グレンゲ', 揺蕩: 'タユタ', 鬱雑: 'ウザ', 屹度: 'キット', 苛立: 'イラダ', 其方: 'ソッチ', 此方: 'コッチ', 枯草: 'カレクサ', 乃: 'ノ', 閃: 'セン', 煌: 'キラ', 刹那: 'セツナ', 聖: 'セイ', 創聖: 'ソウセイ', 晴レ: 'ハレ', 前世: 'ゼンセ', 経て: 'ヘテ', 後: 'アト', 昏: 'クラ', 一人: 'ヒトリ', 二人: 'フタリ', 独り: 'ヒトリ', 大人: 'オトナ', 二十歳: 'ハタチ', 今日: 'キョー',  明日: 'アシタ', 私: 'ワタシ', 昨日: 'キノウ', 何処: 'ドコ', 何時: 'イツ', 何故: 'ナゼ', 貴方: 'アナタ', 貴女: 'アナタ', 此処: 'ココ', 其処: 'ソコ', 未だ: 'マダ', 永遠: 'エイエン', 瞬間: 'シュンカン', 理由: 'リユウ', 身体: 'カラダ', 躰: 'カラダ', 微笑み: 'ホホエミ', 想い: 'オモイ', 想: 'オモ', 逢: 'ア', 哀しみ: 'カナシミ', 唄: 'ウタ', 詩: 'ウタ', 煌めき: 'キラメキ', 煌めく: 'キラメク' };
 
 class Reader {
-  constructor() { this.tk = null; this.longStyle = 'vowel'; this.words = {}; }
-  init() {
-    const dicPath = path.join(path.dirname(require.resolve('@sglkc/kuromoji/package.json')), 'dict');
-    this.ready ??= new Promise((ok, no) => kuromoji.builder({ dicPath }).build((e, t) => (e ? no(e) : ok((this.tk = t)))));
-    return this.ready;
-  }
+  constructor() { this.dict = new Dict(); this.longStyle = 'vowel'; this.words = {}; }
+  get tk() { return this.dict.get(); }
+  /** 사전을 미리 올려 둔다. 부르지 않아도 처음 쓸 때 저절로 올라온다 */
+  init() { return this.dict.wake(); }
+  /** 일본어로 보이는 영상이면 미리 준비한다 */
+  ahead(text) { if (isJapanese(text) || KANJI.test(text)) this.dict.wake().catch(() => {}); }
+  rest() { this.dict.drop(); }
   // 사용자 사전: { '運命': '사다메' } — 한글 또는 가나
   setWords(w) { this.words = w || {}; }
 
