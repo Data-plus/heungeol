@@ -60,13 +60,14 @@ function ask() {
   a.replaceChildren(t, f, l, g); if (W) { foot(); f.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); swapTo(false); $('not').focus(); } }; call('others').then((r) => { if (r?.length && l.isConnected && !f.did) { show(r); fit(); } }, () => {}); }
 }
 /* 제목 적기 단축키를 눌렀을 때: 묻는 상자가 떠 있으면 거기, 아니면 가사 탭의 찾기 칸 */
-/* 가사 접기: 노래 정보와 갈래 이름만 남은 작은 창이 된다. 갈래를 누르면 그 아래로 펴지고, 한 번 더 누르면 닫힌다 */
-let shut = kept('shut') !== '0', fitKey = '';
-const open = (t) => { if (document.body.classList.contains('fold')) { shut = false; keep('shut', '0'); } tab(t); shapes(); if (t === 'song' && d) needs(); };
+let shut = null, fitKey = ''; const setShut = (v) => { if (shut === v) return; shut = v; call('set', { shut: v }); };
+/* 창 크기 세 단계. full: 가사와 설정, mid: 노래와 설정, mini: 노래 이름만. 미니에서 갈래를 누르면 mid로 펴지고, 열린 갈래를 한 번 더 누르면 미니로 돌아간다. 고른 크기는 다음에 켤 때도 그대로다 */
+const resize = (w) => { if (w !== 'full') setShut(w === 'mini'); set({ fold: w !== 'full' }); shapes(); if (w === 'mid') { tab(panel()?.dataset.p || 'look'); ring(); } };
+const open = (t) => { if (document.body.classList.contains('fold')) setShut(false); tab(t); shapes(); if (t === 'song' && d) needs(); };
 /* 창이 줄고 느는 동안(0.36초) 글이 출렁이지 않게: 접을 때는 먼저 흐려진 다음 줄고, 펼 때는 창이 거의 커진 다음 나타난다 */
 let going = null; const fade = (L, a, o) => L.map((e) => e.animate(a, { easing: EASE_UI, ...o })), relay = () => { lk = ''; lines(); idle(); ink(); ring(); edges(); };
 function shapes() {
-  const B = document.body.classList, was = B.contains('fold'), f = !!d?.cfg.fold && !B.contains('guide'), b = $('fold'), put = () => { B.toggle('fold', f); B.toggle('shut', f && shut); }; b.title = f ? '가사 펴기' : '가사를 접고 작은 창으로'; b.setAttribute('aria-label', f ? '가사 펴기' : '가사 접기'); b.setAttribute('aria-expanded', String(!f));
+  const B = document.body.classList, was = B.contains('fold'), f = !!d?.cfg.fold && !B.contains('guide'), w = $('dims'), put = () => { B.toggle('fold', f); B.toggle('shut', f && shut); }; { const k = !f ? 'full' : shut ? 'mini' : 'mid'; w.style.setProperty('--i', ['full', 'mid', 'mini'].indexOf(k)); for (const x of w.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.w === k)); }
   if (going) { if (going.f === f) return; clearTimeout(going.t); for (const a of going.A) a.cancel(); going = null; }
   if (was === f || !booted || calm.matches) { put(); fit(); if (was !== f && booted) relay(); return; }
   const me = (going = { f, A: [] });
@@ -208,7 +209,7 @@ addEventListener('blur', () => { blurAt = Date.now(); setTimeout(live, 12100); }
 
 function render() { setup(); shapes(); head(); lines(); controls(); song(); idle(); bar(); edges(); fit(); }
 async function tick() {
-  const r = await call('detail'); if (!r) return; const j = JSON.stringify(r); if (j === lastJ) return; lastJ = j; d = r; render();
+  const r = await call('detail'); if (!r) return; const j = JSON.stringify(r); if (j === lastJ) return; lastJ = j; d = r; shut ??= d.cfg.shut ?? kept('shut') !== '0'; render();
   if (!booted) { booted = true; first(); }
 }
 /* 첫 화면: '세부 조정'은 자리가 넉넉하면 펴 두고, 업데이트 뒤라면 보던 자리로 돌아간다 */
@@ -230,7 +231,7 @@ async function land() {
   w.animate([{ transform: 'none' }, { transform: `translate(${(to.left - from.left).toFixed(2)}px,${(to.top + to.height / 2 - from.top - (from.height * k) / 2).toFixed(2)}px) scale(${k.toFixed(4)})` }], { duration: 540, easing: EASE_UI, fill: 'forwards' }).finished.then(done, done);
 }
 
-document.querySelectorAll('nav button').forEach((b, i, all) => { b.onclick = () => { if (!document.body.classList.contains('fold')) return tab(b.dataset.t); if (!shut && b.getAttribute('aria-selected') === 'true') { shut = true; keep('shut', '1'); shapes(); } else open(b.dataset.t); }; b.onkeydown = (e) => { const m = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!m) return; e.preventDefault(); open(all[(i + m + all.length) % all.length].dataset.t); all[(i + m + all.length) % all.length].focus(); }; }); $('fold').onclick = () => set({ fold: !d.cfg.fold }); new ResizeObserver(() => fit()).observe($('stage')); for (const x of document.querySelectorAll('#rem section>*')) new ResizeObserver(() => fit()).observe(x);
+document.querySelectorAll('nav button').forEach((b, i, all) => { b.onclick = () => { if (!document.body.classList.contains('fold')) return tab(b.dataset.t); if (!shut && b.getAttribute('aria-selected') === 'true') { setShut(true); shapes(); } else open(b.dataset.t); }; b.onkeydown = (e) => { const m = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!m) return; e.preventDefault(); open(all[(i + m + all.length) % all.length].dataset.t); all[(i + m + all.length) % all.length].focus(); }; }); for (const x of document.querySelectorAll('#dims button')) x.onclick = () => d && resize(x.dataset.w); new ResizeObserver(() => fit()).observe($('stage')); for (const x of document.querySelectorAll('#rem section>*')) new ResizeObserver(() => fit()).observe(x);
 for (const g of document.querySelectorAll('.seg')) { const w = mk('i'), t = mk('i', 'mv'); w.setAttribute('aria-hidden', 'true'); w.append(t); g.style.setProperty('--n', g.children.length); g.prepend(w); } $('ink').className = 'mv';
 document.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => set({ [b.dataset.sw]: ((v) => (v === 'true' ? true : v === 'false' ? false : v))(b.getAttribute('aria-checked') === 'true' ? b.dataset.off : b.dataset.on) })));
 document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; set({ [b.parentElement.dataset.k]: v }); }));
