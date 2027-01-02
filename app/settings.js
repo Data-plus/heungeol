@@ -36,46 +36,48 @@ function setup() {
 function head() {
   const s = d.song, n = s?.nm, v = d.video, L = v?.list?.length || 0; $('ear').hidden = !(v && ((v.listening && !s) || v.finding)); $('cov').hidden = !(s || d.ask);
   $('statet').textContent = !v ? '' : v.finding && !v.paused ? ({ where: '노래에 맞추는 중', ear: '노랫소리에 맞추는 중', write: '들으면서 가사를 만드는 중' })[v.finding.how] : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
-  $('not').hidden = !s || !!d.ask; $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
+  $('not').hidden = !s || !!d.ask; { const b = $('back'), u = d.undo; b.hidden = !u; if (u) { b.title = `방금 나오던 ‘${u}’ 가사로 되돌리기`; b.setAttribute('aria-label', b.title); } } $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
   { const F = v?.finding, g = $('wg'); g.hidden = !F; if (F) g.style.setProperty('--v', Math.max(0.05, F.p)); }
   ask();
 }
-/* 묻는 상자: 이 노래 맞나요 / 이 중에 있나요(세 곡) / 제목을 적어 주세요 */
+/* 묻는 상자: 이 노래 맞나요 / 이 중에 있나요(세 곡) / 제목을 적어 주세요 / 다른 노래 찾기(swap). 다른 노래를 고르기 전까지는 지금 노래를 건드리지 않는다 */
+let swap = null; const swapTo = (v) => { swap = v ? d.song?.lyricId ?? null : null; ask(); fit(); if (v) $('lostq')?.focus(); };
 function ask() {
-  const a = $('askbox'), q = d.ask, L = d.lost, kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [!!q.one, q.title, q.sub, q.artist, q.picks?.map((x) => [x.title, x.artist]), kn('yes'), kn('no')] : L ? ['lost', d.video?.title, L.q] : null); if (a.dataset.k === k) { if (q?.picks && a.deck) { drawDeck(a.deck, q.picks, a.pick); a.say(q); } return; }
+  if (swap != null && (d.ask || d.lost || d.song?.lyricId !== swap)) swap = null; const W = swap != null; $('not').setAttribute('aria-expanded', String(W)); const a = $('askbox'), q = d.ask, L = d.lost || (W ? { q: '', soft: true } : null), kn = (k) => (d.cfg.keys[k] && !d.badKeys.includes(k) ? keyName(d.cfg.keys[k]) : ''), k = JSON.stringify(q ? [!!q.one, q.title, q.sub, q.artist, q.picks?.map((x) => [x.title, x.artist]), kn('yes'), kn('no')] : L ? ['lost', W, d.video?.title, L.q] : null); if (a.dataset.k === k) { if (q?.picks && a.deck) { drawDeck(a.deck, q.picks, a.pick); a.say(q); } return; }
   a.dataset.k = k; a.hidden = !q && !L; a.className = q?.picks ? 'list soft' : !q && L ? (L.soft ? 'list soft' : 'list') : ''; if (a.hidden) return; const line = (x) => [x.sub, x.artist].filter(Boolean).join('  /  '), t = mk('div'), btn = (x, key, f) => { const b = on(mk('button', '', x), f); if (kn(key)) b.append(mk('kbd', '', kn(key))); return b; }, g = mk('p', 'ab');
   if (q?.picks) {
-    const hb = mk('b'), tip = mk('span', 'tip'); a.say = (x) => { const [s, h] = deckSay(x.picks, x); hb.textContent = s; tip.textContent = x.one ? (x.left ? `대답이 없으면 ${x.left}초 뒤에 시작합니다` : '') : `게임 중에는 ${h.replace('맞으면 ', '').replace(/\+/g, ' + ')}`; }; a.say(q); t.append(hb); const l = a.deck = mk('div'); a.pick = (i) => { choose(l, i); setTimeout(() => call('pick', i).then(refresh), calm.matches ? 0 : 420); }; drawDeck(l, q.picks, a.pick); if (q.one) g.append(btn('맞아요', 'yes', () => a.pick(0))); g.append(btn(q.one ? '아니에요' : '없어요', 'no', () => call('none').then(refresh)), tip); return a.replaceChildren(t, l, g);
+    const hb = mk('b'), tip = mk('span', 'tip'); a.say = (x) => { const [s, h] = deckSay(x.picks, x); hb.textContent = s; tip.textContent = x.left ? (x.one ? `대답이 없으면 ${x.left}초 뒤에 시작합니다` : `대답이 없으면 ${x.left}초 뒤에 소리로 찾은 노래로 시작합니다`) : x.one ? '' : `게임 중에는 ${h.replace('맞으면 ', '').replace(/\+/g, ' + ')}`; }; a.say(q); t.append(hb); const had = a.deck?.isConnected && a.deck.dataset.deck && !a.deck.querySelector('.hit,.bye') ? a.deck : null, l = a.deck = had || mk('div'); a.pick = (i) => { choose(l, i); setTimeout(() => call('pick', i).then(refresh), calm.matches ? 0 : 420); }; drawDeck(l, q.picks, a.pick); if (q.one) g.append(btn('맞아요', 'yes', () => a.pick(0))); g.append(btn(q.one ? '아니에요' : '없어요', 'no', () => call('none').then(refresh)), tip); if (had) { /* 카드는 그대로 두고 위아래 글만 바꾼다 */ while (a.firstChild !== l) a.firstChild.remove(); while (l.nextSibling) l.nextSibling.remove(); a.prepend(t); a.append(g); slideDeck(l); return fit(); } return a.replaceChildren(t, l, g);
   }
   if (q) { t.append(mk('span', '', '이 노래 맞나요?'), mk('b', '', q.title), mk('span', '', line(q))); g.append(btn('맞아요', 'yes', () => act('yes')), btn('아니에요', 'no', () => act('no'))); return a.replaceChildren(t, g); }
-  t.append(mk('b', '', L.soft ? '노래가 나오고 있나요?' : '어떤 노래인지 못 찾았어요'), mk('span', '', '제목이나 가수를 적으면 바로 찾아 드려요. 번역된 제목도 됩니다.'));
+  t.append(mk('b', '', W ? '어떤 노래로 바꿀까요?' : L.soft ? '노래가 나오고 있나요?' : '어떤 노래인지 못 찾았어요'), mk('span', '', W ? '고르기 전까지는 지금 가사가 그대로 나옵니다.' : '제목이나 가수를 적으면 바로 찾아 드려요. 번역된 제목도 됩니다.'));
   const f = mk('form'), i = mk('input'), l = mk('div', 'pk'); i.type = 'text'; i.value = L.q; i.id = 'lostq'; i.placeholder = '예) 나라는 것 미세스 그린애플'; i.setAttribute('aria-label', '노래 제목이나 가수'); f.append(i, mk('button', '', '찾기'));
-  f.onsubmit = async (e) => { e.preventDefault(); const w = i.value.trim(); if (!w) return; g.replaceChildren(); l.replaceChildren(mk('span', '', '찾는 중')); let r = null; try { r = await call('songs', w); } catch {}
+  const foot = () => g.replaceChildren(btn('그대로 둘게요', '', () => swapTo(false)), btn('지우고 다시 듣기', '', () => call('notThis').then(refresh)));
+  const show = (r) => { l.className = r.length ? '' : 'pk'; delete l.dataset.deck; const P = r.map((x) => ({ title: x.main || x.title, sub: x.sub, artist: x.artist + (x.plain ? ' (싱크 없음)' : '') })), take = (i) => { choose(l, i); setTimeout(() => call('chooseId', r[i].id, W).then(() => { swap = null; return refresh(); }), calm.matches ? 0 : 420); }; drawDeck(l, P, take); r.forEach((x, i) => call('pic', x).then((d) => { if (d && l.isConnected && l.dataset.deck) { P[i].pic = d; drawDeck(l, P, take); } }, () => {})); };
+  f.onsubmit = async (e) => { e.preventDefault(); const w = i.value.trim(); if (!w) return; f.did = true; if (!W) g.replaceChildren(); l.className = 'pk'; delete l.dataset.deck; l.replaceChildren(mk('span', '', '찾는 중')); let r = null; try { r = await call('songs', w); } catch {}
     if (!r) return l.replaceChildren(mk('span', '', '찾지 못했습니다. 인터넷 연결을 살펴보고 다시 해보세요.'));
-    l.className = r.length ? '' : 'pk'; delete l.dataset.deck; const P = r.map((x) => ({ title: x.main || x.title, sub: x.sub, artist: x.artist + (x.plain ? ' (싱크 없음)' : '') })), take = (i) => { choose(l, i); setTimeout(() => call('chooseId', r[i].id).then(refresh), calm.matches ? 0 : 420); };
-    if (r.length) { drawDeck(l, P, take); r.forEach((x, i) => call('pic', x).then((d) => { if (d && l.isConnected && l.dataset.deck) { P[i].pic = d; drawDeck(l, P, take); } }, () => {})); } else l.replaceChildren(...([mk('span', '', '맞는 노래가 없습니다. 가수 이름을 같이 적거나 원어 제목으로 적어 보세요.')]));
+    if (r.length) show(r); else l.replaceChildren(mk('span', '', '맞는 노래가 없습니다. 가수 이름을 같이 적거나 원어 제목으로 적어 보세요.')); if (W) return;
     g.replaceChildren(btn('네이버에서 가사 찾기', '', () => call('webq', w))); if (d.asr.on) g.append(btn('들리는 대로 받아쓰기', '', () => call('scribe').then(refresh))); };
-  a.replaceChildren(t, f, l, g);
+  a.replaceChildren(t, f, l, g); if (W) { foot(); f.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); swapTo(false); $('not').focus(); } }; call('others').then((r) => { if (r?.length && l.isConnected && !f.did) { show(r); fit(); } }, () => {}); }
 }
 /* 제목 적기 단축키를 눌렀을 때: 묻는 상자가 떠 있으면 거기, 아니면 가사 탭의 찾기 칸 */
 /* 가사 접기: 노래 정보와 갈래 이름만 남은 작은 창이 된다. 갈래를 누르면 그 아래로 펴지고, 한 번 더 누르면 닫힌다 */
 let shut = kept('shut') !== '0', fitKey = '';
-const open = (t) => { if (document.body.classList.contains('fold')) { shut = false; keep('shut', '0'); } tab(t); shapes(); };
+const open = (t) => { if (document.body.classList.contains('fold')) { shut = false; keep('shut', '0'); } tab(t); shapes(); if (t === 'song' && d) needs(); };
 /* 창이 줄고 느는 동안(0.36초) 글이 출렁이지 않게: 접을 때는 먼저 흐려진 다음 줄고, 펼 때는 창이 거의 커진 다음 나타난다 */
 let going = null; const fade = (L, a, o) => L.map((e) => e.animate(a, { easing: EASE_UI, ...o })), relay = () => { lk = ''; lines(); idle(); ink(); ring(); edges(); };
 function shapes() {
-  const B = document.body.classList, was = B.contains('fold'), f = !!d?.cfg.fold && !B.contains('guide'), b = $('fold'), put = () => { B.toggle('fold', f); B.toggle('shut', f && shut); }; b.lastElementChild.textContent = f ? '가사 펴기' : '가사 접기'; b.title = f ? '가사 펴기' : '가사를 접고 작은 창으로'; b.setAttribute('aria-label', b.lastElementChild.textContent); b.setAttribute('aria-expanded', String(!f));
+  const B = document.body.classList, was = B.contains('fold'), f = !!d?.cfg.fold && !B.contains('guide'), b = $('fold'), put = () => { B.toggle('fold', f); B.toggle('shut', f && shut); }; b.title = f ? '가사 펴기' : '가사를 접고 작은 창으로'; b.setAttribute('aria-label', f ? '가사 펴기' : '가사 접기'); b.setAttribute('aria-expanded', String(!f));
   if (going) { if (going.f === f) return; clearTimeout(going.t); for (const a of going.A) a.cancel(); going = null; }
   if (was === f || !booted || calm.matches) { put(); fit(); if (was !== f && booted) relay(); return; }
-  const mid = () => { const q = b.getBoundingClientRect(); return q.left + q.width / 2; }, me = (going = { f, A: [] });
-  if (f) { const x = mid(); me.A = fade([$('lines'), $('idle'), $('rem')], [{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }); me.t = setTimeout(() => { going = null; put(); for (const a of me.A) a.cancel(); relay(); fit({ x, r: innerWidth - mid() }); fade([$('rem')], [{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 420 }); }, 120); }
+  const me = (going = { f, A: [] });
+  if (f) { me.A = fade([$('lines'), $('idle'), $('rem')], [{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }); me.t = setTimeout(() => { going = null; put(); for (const a of me.A) a.cancel(); relay(); fit(); fade([$('rem')], [{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 420 }); }, 120); }
   else { call('shape', { fold: false }); me.A = fade([$('rem')], [{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' }); me.t = setTimeout(() => { going = null; put(); for (const a of me.A) a.cancel(); fitKey = 'false|0'; relay(); fade([$('lines'), $('rem')], [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 340 }); }, 270); }
 }
-/* 접었을 때 창 높이를 내용에 맞춘다 */
-function fit(grip = {}) {
-  if (going) return; const B = document.body.classList, f = B.contains('fold'); let h = 0;
-  if (f) { h = $('bar').offsetHeight + $('stage').scrollHeight /* 창이 아직 작을 때도 내용 전체 높이 */ + document.querySelector('nav').offsetHeight; if (!shut) { const s = panel(), l = [...s.children].filter((x) => x.offsetParent).at(-1); if (l) h += l.getBoundingClientRect().bottom - s.getBoundingClientRect().top + s.scrollTop + 22; } }
-  const k = f + '|' + Math.ceil(h); if (k === fitKey) return; fitKey = k; call('shape', { fold: f, h: Math.ceil(h), still: !booted || calm.matches, ...grip });
+/* 접었을 때 창 높이를 내용에 맞춘다. low: 화면 아래쪽에 자리가 모자랄 때 줄여도 되는 높이(펼친 갈래는 안에서 굴려 본다) */
+function fit() {
+  if (going) return; const B = document.body.classList, f = B.contains('fold'); let h = 0, low = 0;
+  if (f) { low = h = $('bar').offsetHeight + $('stage').scrollHeight /* 창이 아직 작을 때도 내용 전체 높이 */ + document.querySelector('nav').offsetHeight; if (!shut) { const s = panel(), l = [...s.children].filter((x) => x.offsetParent).at(-1); if (l) h += l.getBoundingClientRect().bottom - s.getBoundingClientRect().top + s.scrollTop + 22; low += Math.min(h - low, 260); } }
+  const k = f + '|' + Math.ceil(h); if (k === fitKey) return; fitKey = k; call('shape', { fold: f, h: Math.ceil(h), low: Math.ceil(low), still: !booted || calm.matches });
 }
 function typeTitle() { const i = $('lostq'); if (i && !$('askbox').hidden) { i.focus(); i.select(); } else { open('song'); $('q').focus(); $('q').select(); } }
 /* 위쪽 띠: 연결 상태, 가사 숨김, 새 버전 */
@@ -145,6 +147,13 @@ function controls() {
   const wk = JSON.stringify(d.words); if ($('wl').dataset.k !== wk) { $('wl').dataset.k = wk; $('wl').replaceChildren(...Object.entries(d.words).map(([a, b]) => { const r = mk('div', 'wd'); r.append(mk('span', '', `${a}  ${b}`), on(mk('button', '', '지우기'), () => call('word', a, '').then(refresh))); return r; })); }
   const A = d.asr; $('asr').textContent = A.state === 'downloading' ? `음성 인식 모델을 받는 중입니다 (${A.pct}%).` : A.state === 'error' ? '모델을 받지 못했습니다. 잠시 뒤 다시 받습니다.' : c.precise || A.downloaded ? '노래를 들으면서 줄마다 싱크를 맞춥니다.' : '켜면 음성 인식 모델을 받습니다(250MB).'; $('asr').title = '소리는 이 PC 밖으로 나가지 않습니다';
 }
+/* 가사를 못 찾은 곡: 세 곡 높이 안에서 굴려 본다. 새로 생긴 곡이 있을 때만 갈래 이름에 점을 찍는다 */
+function needs() {
+  const N = d.need, box = $('need'), top = N[0]?.id, seen = N.length && !$('p-song').hidden && !document.body.classList.contains('shut'); $('needbox').hidden = !N.length; $('dot').hidden = !N.length || seen || d.cfg.needSeen === top; if (seen && d.cfg.needSeen !== top) { d.cfg.needSeen = top; call('set', { needSeen: top }); }
+  const k = JSON.stringify(N.map((x) => x.id)); const edge = () => box.classList.toggle('more', box.scrollHeight - box.scrollTop - box.clientHeight > 4); requestAnimationFrame(edge); if (box.dataset.k === k) return; box.dataset.k = k; $('needn').textContent = N.length; $('needx').hidden = N.length < 2;
+  const gone = async (l, id) => { if (!calm.matches) await l.animate([{ opacity: 1, height: l.offsetHeight + 'px' }, { opacity: 0, height: 0 }], { duration: 200, easing: EASE_UI }).finished.catch(() => {}); await call('skip', id); refresh(); };
+  box.replaceChildren(...N.map((x) => { const l = mk('li'), t = mk('div'), w = (n, where) => { const b = on(mk('button', 'btn', n), () => call('web', x.id, where)); b.title = `${n}에서 가사 찾기`; return b; }, c = on(mk('button', 'x'), () => gone(l, x.id)); t.title = `${x.title} / ${x.artist}`; t.append(mk('b', '', x.main), mk('small', '', x.main === x.title ? x.artist : `${x.title} / ${x.artist}`)); c.title = '목록에서 치우기'; c.setAttribute('aria-label', `${x.main} 목록에서 치우기`); l.append(t, w('네이버', 'naver'), w('구글', 'google'), c); return l; })); box.onscroll = edge; fit();
+}
 function pad() {
   const p = $('pad'), c = d.cfg, z = d.screenSize; p.style.aspectRatio = z.width + '/' + z.height; if (!p.hold) { p.firstChild.style.left = c.x * 0.66 + '%'; p.firstChild.style.top = c.y * 0.85 + '%'; } p.setAttribute('aria-valuetext', `가로 ${Math.round(c.x)}%, 세로 ${Math.round(c.y)}%`); $('mv').textContent = d.moving ? '다 옮겼어요' : '끌어서 옮기기';
 }
@@ -171,7 +180,7 @@ function song() {
   news(); pad(); offer(); const s = d.song, a = s?.auto, j = s?.adj || 0; { const A = $('adj'), up = j > (A.was ?? 0); A.was = j; roll(A, (j > 0 ? '+' : j < 0 ? '−' : '') + Math.abs(j).toFixed(1) + '초', up); } $('all').hidden = $('zero').hidden = !j || !s; document.querySelectorAll('.step button').forEach((b) => (b.disabled = !s));
   $('sync').textContent = !s ? '노래가 나오면 여기서 맞출 수 있습니다.' : a && !a.custom ? (a.text ? `들으면서 맞추고 있습니다. ${Math.min(100, Math.round(a.heard * 100))}% 들었습니다.` : '들리는 대로 받아쓴 가사라 틀릴 수 있습니다.') : d.video?.finding ? '지금 몇 초 지점인지 소리로 확인하고 있습니다. 확인되면 가사가 나옵니다.' : s.source === 'title' && !s.exact ? '제목으로 찾았습니다.' : s.exact ? `${s.sung}줄 중 ${s.exact}줄을 실제 노래에 맞췄습니다.` : d.asr.on ? '노래를 들으면서 줄마다 맞추고 있습니다.' : '줄마다 맞추려면 설정에서 정밀 싱크를 켜세요.';
   $('prog').hidden = !(a && !a.custom); if (a) $('prog').style.setProperty('--v', Math.min(1, a.heard));
-  $('needbox').hidden = $('dot').hidden = !d.need.length; const nk = JSON.stringify(d.need); if ($('need').dataset.k !== nk) { $('need').dataset.k = nk; $('need').replaceChildren(...d.need.map((x) => { const l = mk('li'), b = mk('div', 'btns'); b.append(on(mk('button', 'btn', '네이버에서 찾기'), () => call('web', x.id, 'naver')), on(mk('button', 'btn', '구글에서 찾기'), () => call('web', x.id, 'google'))); l.append(mk('b', '', x.main), mk('small', '', `${x.title} / ${x.artist}`), b); return l; })); }
+  needs();
   const rk = JSON.stringify([d.cands, s?.lyricId]); if (!$('q').value && rk !== resKey) { resKey = rk; results(d.cands, s?.lyricId); }
   const t = d.stats, sk = JSON.stringify([t.videos, t.songs, t.exact, t.fixes]); if ($('st').dataset.k !== sk) { $('st').dataset.k = sk; $('st').replaceChildren(...[['들은 영상', t.videos], ['확인한 곡', t.songs], ['싱크 맞춘 곡', t.exact], ['고친 독음', t.fixes]].map(([n, v]) => { const x = mk('div'); x.append(mk('dt', '', n), mk('dd', '', String(v))); return x; })); }
 }
@@ -189,7 +198,7 @@ function edges() { const s = panel(), r = $('rem'); if (!s) return; r.classList.
 const TABS = ['look', 'song', 'etc'];
 function ink() { const b = document.querySelector('nav button[aria-selected=true]'), i = $('ink'); if (!b.offsetWidth) return; slide(i, TABS.indexOf(b.dataset.t), () => {}); i.style.setProperty('--l', b.offsetLeft + 'px'); i.style.setProperty('--r', b.parentElement.clientWidth - b.offsetLeft - b.offsetWidth + 'px'); }
 function tab(t, focus) {
-  const old = panel()?.dataset.p; document.querySelectorAll('nav button').forEach((x) => { const me = x.dataset.t === t; x.setAttribute('aria-selected', String(me)); x.tabIndex = me ? 0 : -1; if (me && focus) x.focus(); }); document.querySelectorAll('[data-p]').forEach((p) => (p.hidden = p.dataset.p !== t)); keep('tab', t); ink(); if (t === 'look') ring(); edges();
+  const old = panel()?.dataset.p; document.querySelectorAll('nav button').forEach((x) => { const me = x.dataset.t === t; x.setAttribute('aria-selected', String(me)); x.tabIndex = me ? 0 : -1; if (me && focus) x.focus(); }); document.querySelectorAll('[data-p]').forEach((p) => (p.hidden = p.dataset.p !== t)); keep('tab', t); ink(); if (t === 'look') ring(); if (t === 'song' && d) needs(); edges();
   if (old && old !== t && booted && !calm.matches) { const x = TABS.indexOf(t) > TABS.indexOf(old) ? 18 : -18; [...panel().children].filter((b) => !b.hidden).forEach((b, i) => b.animate([{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 35, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'backwards' })); }
 }
 /* 듣는 중 막대는 창이 보이고, 앞에 있거나 뒤로 간 지 얼마 안 됐을 때만 움직인다 */
@@ -231,7 +240,7 @@ $('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set
 { const p = $('pad'), go = (e) => { const r = p.getBoundingClientRect(), x = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width - 0.17) / 0.66 * 100)), y = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height - 0.075) / 0.85 * 100)); const q = { x: Math.abs(x - 50) < 3 ? 50 : Math.round(x), y: Math.abs(y - 50) < 3 ? 50 : Math.round(y) }; p.firstChild.style.left = q.x * 0.66 + '%'; p.firstChild.style.top = q.y * 0.85 + '%'; call('set', q); };
   p.onpointerdown = (e) => { p.hold = true; p.classList.add('hold'); p.setPointerCapture(e.pointerId); go(e); }; p.onpointermove = (e) => p.hold && go(e); p.onpointerup = p.onpointercancel = () => { p.hold = false; p.classList.remove('hold'); };
   p.onkeydown = (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); const c = d.cfg, lim = (v) => Math.max(0, Math.min(100, v)); set({ x: lim(c.x + m[0]), y: lim(c.y + m[1]) }); }; }
-$('not').onclick = () => call('notThis').then(refresh); $('pin').onclick = () => set({ top: !d.cfg.top }); $('re').onclick = () => act('relisten'); $('other').onclick = () => act('other');
+$('needx').onclick = () => call('skip', d.need.map((x) => x.id)).then(refresh); $('not').onclick = () => swapTo(swap == null); $('back').onclick = () => call('bring').then(refresh); $('pin').onclick = () => set({ top: !d.cfg.top }); $('re').onclick = () => act('relisten'); $('other').onclick = () => act('other');
 $('sf').onsubmit = async (e) => { e.preventDefault(); const q = $('q').value.trim(); if (!q) { resKey = ''; return refresh(); } $('res').replaceChildren(mk('li', 'hint', '찾는 중')); try { const r = await call('search', q); r.length ? results(r, d.song?.lyricId) : $('res').replaceChildren(mk('li', 'hint', '맞는 노래가 없습니다. 가수 이름을 같이 적어 보세요.')); } catch { $('res').replaceChildren(mk('li', 'hint bad', '가사 서버가 답하지 않습니다. 잠시 뒤 다시 찾아 보세요.')); } edges(); };
 $('wf').onsubmit = (e) => { e.preventDefault(); if ($('w1').value && $('w2').value) call('word', $('w1').value, $('w2').value).then(() => { $('w1').value = $('w2').value = ''; refresh(); }); };
 $('lrcb').onclick = async () => { const n = await call('paste', $('lrc').value); $('lrce').textContent = n ? `${n}줄을 붙였습니다.` : '가사로 보이는 줄이 네 줄 이상 있어야 합니다.'; if (n) $('lrc').value = ''; refresh(); };

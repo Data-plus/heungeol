@@ -14,19 +14,21 @@ function mainColor(img) {
   return palette(((Math.atan2(m[2], m[1]) * 180) / Math.PI + 360) % 360, m[3] / m[0]);
 }
 const cache = new Map();
+/* 유튜브 썸네일은 큰 것부터. 큰 것이 없는 영상도 있다 */
+const TUBE = /^(https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/)\w+\.jpg$/, get = async (url, ms) => { const m = url.match(TUBE); for (const u of m ? [m[1] + 'maxresdefault.jpg', m[1] + 'mqdefault.jpg'] : [url]) { const r = await fetch(u, { signal: AbortSignal.timeout(ms) }); if (!r.ok) continue; const img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); if (!img.isEmpty()) return img; } return null; };
+/* 가로로 긴 그림은 가운데를 정사각형으로 */
+const square = (img) => { const { width: w, height: h } = img.getSize(), s = Math.min(w, h); return w === h ? img : img.crop({ x: (w - s) >> 1, y: (h - s) >> 1, width: s, height: s }); };
 async function loadArt(url) {
   if (cache.has(url)) return cache.get(url);
-  const host = new URL(url).hostname; if (!/(^|\.)(mzstatic\.com|shazam\.com)$/.test(host)) return null;
-  const r = await fetch(url.replace(/\/\d+x\d+(bb|cc)/, '/500x500$1'), { signal: AbortSignal.timeout(10000) }); if (!r.ok) return null;
-  const img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); if (img.isEmpty()) return null;
-  const o = { url, data: 'data:image/jpeg;base64,' + img.resize({ width: 500, height: 500 }).toJPEG(86).toString('base64'), colors: mainColor(img) }; cache.set(url, o); if (cache.size > 40) cache.delete(cache.keys().next().value); return o;
+  if (!TUBE.test(url) && !/(^|\.)(mzstatic\.com|shazam\.com)$/.test(new URL(url).hostname)) return null;
+  let img = await get(url.replace(/\/\d+x\d+(bb|cc)/, '/500x500$1'), 10000); if (!img) return null; img = square(img).resize({ width: 500, height: 500, quality: 'best' });
+  const o = { url, data: 'data:image/jpeg;base64,' + img.toJPEG(86).toString('base64'), colors: mainColor(img) }; cache.set(url, o); if (cache.size > 40) cache.delete(cache.keys().next().value); return o;
 }
 // 후보 카드에 쓸 작은 정사각형 그림. 앨범 그림이 없으면 유튜브 썸네일 가운데를 잘라 쓴다
 const thumbs = new Map();
 async function loadThumb(url) {
   if (thumbs.has(url)) return thumbs.get(url); if (!/(^|\.)(mzstatic\.com|shazam\.com|ytimg\.com)$/.test(new URL(url).hostname)) return null;
-  const r = await fetch(url.replace(/\/\d+x\d+(bb|cc)/, '/300x300$1'), { signal: AbortSignal.timeout(6000) }); if (!r.ok) return null; let img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); if (img.isEmpty()) return null;
-  const { width: w, height: h } = img.getSize(), s = Math.min(w, h); if (w !== h) img = img.crop({ x: (w - s) >> 1, y: (h - s) >> 1, width: s, height: s });
-  const d = 'data:image/jpeg;base64,' + img.resize({ width: 264, height: 264, quality: 'best' }).toJPEG(84).toString('base64'); thumbs.set(url, d); if (thumbs.size > 60) thumbs.delete(thumbs.keys().next().value); return d;
+  const img = await get(url.replace(/\/\d+x\d+(bb|cc)/, '/300x300$1'), 6000); if (!img) return null;
+  const d = 'data:image/jpeg;base64,' + square(img).resize({ width: 264, height: 264, quality: 'best' }).toJPEG(84).toString('base64'); thumbs.set(url, d); if (thumbs.size > 60) thumbs.delete(thumbs.keys().next().value); return d;
 }
 module.exports = { loadArt, loadThumb, fromHex, palette };

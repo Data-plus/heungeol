@@ -24,14 +24,14 @@ function waiting() {
   if (st !== 'on') return; const ok = !!v.lines || !!(v.song && !v.ask); W.className = ok ? 'done' : 'bye'; const ms = calmQ.matches ? 0 : ok ? 440 : 220; swap = ok ? performance.now() + ms : 0; clearTimeout(swapT); swapT = setTimeout(() => { swap = 0; W.className = ''; lastLy = ''; draw(); }, ms);
 }
 function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰 스르르 늘고 준다. 도중에 다시 그려도(글꼴·커버 도착) 이어진다 */
-  const b = $('ly'), id = b.at, was = b.firstChild && id ? b.getBoundingClientRect() : null, T = performance.now(); size?.a.cancel(); paint(); layout(); if (!b.firstChild || !b.at || calm.matches) return void (size = null);
+  const b = $('ly'), id = b.at, was = b.firstChild && id ? b.getBoundingClientRect() : null, T = performance.now(); size?.a.cancel(); paint(); layout(); slideDeck($('deck')); if (!b.firstChild || !b.at || calm.matches) return void (size = null);
   const from = b.at !== id ? was && { l: was.left, w: was.width, t: T } : size && T - size.t < MOVE ? size : null; size = null; if (!from) return;
   const now = b.getBoundingClientRect(); if (Math.abs(now.width - from.w) < 1) return;
   size = { ...from, a: b.animate([{ left: from.l + 'px', width: from.w + 'px' }, { left: now.left + 'px', width: now.width + 'px' }], { duration: MOVE, easing: EASE }) }; size.a.currentTime = T - from.t;
 }
 function paint() {
   const P = v.ask?.picks, D = $('deck'); if (P) deck = P; else if (deck) { // 고른 카드가 커졌다가 곡 카드로 넘어간다
-    const i = v.song ? deck.findIndex((x) => x.title === v.song.main) : -1; deck = null; choose(D, i < 0 ? null : i); $('pick').classList.add('off'); hold = performance.now() + (i < 0 ? 240 : 640); clearTimeout(holdT); holdT = setTimeout(() => { hold = 0; $('pick').className = 'pop'; D.replaceChildren(); delete D.dataset.deck; lastTop = ''; draw(); }, hold - performance.now()); }
+    const i = v.song ? deck.findIndex((x) => x.title === v.song.main || (deck.length === 1 && x.artist === v.song.artist)) : -1; deck = null; choose(D, i < 0 ? null : i); $('pick').classList.add('off'); hold = performance.now() + (i < 0 ? 240 : 640); clearTimeout(holdT); holdT = setTimeout(() => { hold = 0; $('pick').className = 'pop'; D.replaceChildren(); delete D.dataset.deck; lastTop = ''; draw(); }, hold - performance.now()); }
   if (P) { clearTimeout(holdT); hold = 0; $('pick').className = 'pop on' + (v.ask.small ? ' small' : ''); drawDeck(D, P); const one = v.ask.one, [say, how] = deckSay(P, v.ask); $('hows').textContent = say; $('how').textContent = one ? keyName(cfg.keys.yes) : how.replace('맞으면 ', ''); $('hw').textContent = one || how.startsWith('맞') ? '맞아요' : '고르기'; $('hx').textContent = one ? '아니에요' : '없어요'; $('left').textContent = v.ask.left ? `${v.ask.left}초 뒤 시작` : ''; $('hown').textContent = keyName(cfg.keys.no); $('hno').hidden = !cfg.keys.no; }
   const showCard = v.card && v.song && !v.ask && !v.note && !hold, one = v.ask && !P && !hold ? v.ask : null, lost = !v.ask && !v.note && !hold && v.lost, k = JSON.stringify([one, !!P, lost, showCard && v.song, v.note, art.url, cfg.keys.yes, cfg.keys.no, cfg.keys.find]);
   if (k !== lastTop) {

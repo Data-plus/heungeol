@@ -62,27 +62,35 @@ function glide(n, ms, done) {
   if (slide) clearInterval(slide.t); const b = slide ? slide.now || win.getBounds() : where(), K = ['x', 'y', 'width', 'height'], end = () => { const q = slide || { n, done }; slide = null; went = { n: q.n, at: Date.now() }; q.done?.(); }; if (K.every((k) => n[k] === b[k])) return end(); if (!ms || !win.isVisible() || win.isMinimized()) { win.setBounds(n); return end(); }
   const t0 = Date.now(), me = (slide = { n, done }); me.t = setInterval(() => { if (!win || win.isDestroyed()) { clearInterval(me.t); slide = null; return; } const k = Math.min(1, (Date.now() - t0) / ms), e = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, o = {}; for (const q of K) o[q] = Math.round(b[q] + (me.n[q] - b[q]) * e); win.setBounds(o); me.now = o; if (k === 1) { clearInterval(me.t); end(); } }, 8);
 }
+/** 사람이 창을 둔 자리(왼쪽 위). 우리가 마지막으로 놓은 곳과 다르면 사람이 끌어다 놓은 것이다 */
+const home = (b) => { const s = keep.set; if (!keep.home || !s || Math.abs(b.x - s.x) > 3 || Math.abs(b.y - s.y) > 3) keep.home = { x: b.x, y: b.y }; return keep.home; };
 /**
  * 설정 창 크기. 가사를 접으면 내용 높이(h)에 맞춘 작은 창이 되고, 펴면 접기 전 크기로 돌아간다.
- * x: 누른 단추의 가로 자리, r: 접었을 때 그 단추와 창 오른쪽 끝 사이. 접은 뒤에도 단추가 마우스 밑에 있도록 창을 그쪽으로 줄인다
+ * 왼쪽 위는 움직이지 않고 오른쪽 아래로만 늘고 준다. 화면 끝에 닿으면 먼저 덜 늘리고(low: 접은 창이 꼭 필요한 높이), 그래도 모자랄 때만 잠깐 밀었다가 줄어들 때 제자리로 돌려놓는다
  */
-function shape({ fold, h, x, r, still }) {
+function shape({ fold, h, low, still }) {
   if (!win || win.isDestroyed()) return; const was = keep.fold ?? false; if (!fold && !was) return; if (fold && win.isMaximized()) win.unmaximize();
-  const b = where(), a = screen.getDisplayMatching(b).workArea, ms = (big) => (still ? 0 : big ? 360 : 240), go = (X, w, t, m, done) => { w = Math.min(w, a.width); t = Math.min(t, a.height); glide({ x: Math.max(a.x, Math.min(X, a.x + a.width - w)), y: Math.max(a.y, Math.min(b.y, a.y + a.height - t)), width: Math.round(w), height: Math.round(t) }, m, done); };
-  if (fold) { if (!slide && (!was || keep.rim == null)) keep.rim = Math.max(0, Math.min(60, win.getBounds().height - win.getContentBounds().height)); /* 창 테두리 몫. 움직이는 도중에는 값이 늦게 따라와서 가만히 있을 때 잰다 */ const H = Math.round(h) + (keep.rim || 0); win.setMinimumSize(360, 120); if (!was) { cfg.wide = [b.width, b.height]; saveCfg(); keep.shift = x != null ? Math.round(x - (MINI - r)) : 0; go(b.x + keep.shift, MINI, H, ms(true)); } else go(b.x, b.width, H, ms(false)); }
-  else { const z = SIZE(), w = cfg.wide || [z.width, z.height], W = Math.max(900, w[0]); go(b.x - (keep.shift ?? Math.round((W - b.width) * 0.45)), W, Math.max(600, w[1]), ms(true), () => { if (win && !win.isDestroyed() && !keep.fold) win.setMinimumSize(900, 600); }); }
+  const b = where(), p = home(b), a = screen.getDisplayMatching({ ...p, width: MINI, height: 160 }).workArea, ms = (big) => (still ? 0 : big ? 360 : 240), cut = (v, min, room, all) => Math.round(Math.min(all, v, Math.max(room, min)));
+  const go = (w, t, mw, mt, m, done) => { w = cut(w, mw, a.x + a.width - p.x, a.width); t = cut(t, mt, a.y + a.height - p.y, a.height); glide((keep.set = { x: Math.min(p.x, a.x + a.width - w), y: Math.min(p.y, a.y + a.height - t), width: w, height: t }), m, done); };
+  if (fold) {
+    if (!slide && (!was || keep.rim == null)) keep.rim = Math.max(0, Math.min(60, win.getBounds().height - win.getContentBounds().height)); /* 창 테두리 몫. 움직이는 도중에는 값이 늦게 따라와서 가만히 있을 때 잰다 */
+    const r = keep.rim || 0, s = keep.set; win.setMinimumSize(360, 120); if (!was) { cfg.wide = keep.want && s && Math.abs(b.width - s.width) < 4 && Math.abs(b.height - s.height) < 4 ? keep.want : [b.width, b.height]; saveCfg(); } /* 자리가 모자라 덜 늘렸던 크기는 기억하지 않는다 */
+    const w = was ? b.width : MINI; go(w, Math.round(h) + r, w, Math.round(low ?? h) + r, ms(!was));
+  } else { const z = SIZE(), w = cfg.wide || [z.width, z.height]; keep.want = [Math.max(900, w[0]), Math.max(600, w[1])]; go(...keep.want, 900, 600, ms(true), () => { if (win && !win.isDestroyed() && !keep.fold) win.setMinimumSize(900, 600); }); }
   keep.fold = !!fold;
 }
+/** 지난번에 창을 두었던 자리. 그 모니터가 없어졌으면 가운데 */
+const spot = () => { keep.home = keep.set = keep.want = null; const p = cfg.at; if (!Array.isArray(p)) return {}; const a = screen.getAllDisplays().map((d) => d.workArea).find((a) => p[0] > a.x - 40 && p[0] < a.x + a.width - 200 && p[1] > a.y - 10 && p[1] < a.y + a.height - 100); if (!a) return {}; const z = SIZE(), f = cfg.fold; return { x: f ? p[0] : Math.min(p[0], a.x + a.width - z.width), y: f ? p[1] : Math.min(p[1], a.y + a.height - z.height) }; };
 const BAR = 44; /* 창 위쪽 띠 높이. settings.css의 --bar와 같아야 한다 */
 function openSettings(intro) {
   if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const ink = artNow.colors.ink; /* 창은 바탕색으로 바로 뜨고, 그 위에 화면이 그려진다 */
-  win = keep.win = new BrowserWindow({ ...SIZE(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  win = keep.win = new BrowserWindow({ ...SIZE(), ...spot(), ...(cfg.fold ? { width: MINI, height: 190, minWidth: 360, minHeight: 120 } : { minWidth: 900, minHeight: 600 }), title: '흥얼', icon: path.join(__dirname, 'icon.png'), backgroundColor: ink, show: false, titleBarStyle: 'hidden', titleBarOverlay: { color: ink, symbolColor: '#ffffff', height: BAR }, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   keep.fold = !!cfg.fold; win.removeMenu(); win.loadFile(path.join(__dirname, 'settings.html'), { hash: encodeURIComponent(JSON.stringify({ c: artNow.colors, intro: intro === true && !keep.opened })) }); keep.opened = true;
   const w = win, show = () => { if (!w.isDestroyed() && !w.isVisible()) w.show(); }; w.once('ready-to-show', show); setTimeout(show, 700); /* 첫 화면이 그려진 다음에 보여서 빈 창이 번쩍이지 않는다 */
   holdWin(); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
-function holdWin() { const w = win; onTop(); on(w, 'blur', () => later(120, () => { if (cfg.top && win === w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()) onTop(); })); /* 다른 창을 눌러도 그 위에 남게 한 번 더 올린다 */ on(w, 'closed', () => { if (win === w) win = keep.win = null; }); on(w.webContents, 'did-finish-load', () => { if (!w.isDestroyed()) w.webContents.send('art', artNow); }); }
+function holdWin() { const w = win; onTop(); on(w, 'blur', () => later(120, () => { if (cfg.top && win === w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()) onTop(); })); /* 다른 창을 눌러도 그 위에 남게 한 번 더 올린다 */ on(w, 'close', () => { if (win !== w || w.isMaximized() || w.isMinimized()) return; const p = home(where()); cfg.at = [p.x, p.y]; saveCfg(); }); on(w, 'closed', () => { if (win === w) win = keep.win = null; }); on(w.webContents, 'did-finish-load', () => { if (!w.isDestroyed()) w.webContents.send('art', artNow); }); }
 /* 항상 위에. 'floating'은 쓰지 않는다: 창을 고를 때마다 작업 표시줄 바로 뒤로 옮겨지는데, 게임이 화면을 꽉 채우면 윈도우가 작업 표시줄을 맨 아래로 내려서 이 창도 같이 게임 밑으로 들어간다 */
 const onTop = () => { if (win && !win.isDestroyed()) win.setAlwaysOnTop(!!cfg.top, 'pop-up-menu'); };
 function frame() { /* 창 틀 버튼 바탕을 화면 바탕색에 맞춘다 */
@@ -125,11 +133,11 @@ function change(p) {
 
 const query = (r) => `${r.st || r.title} ${r.sa || r.artist} 가사 독음`;
 function needList() { // 가사를 못 구한 곡 (들은 영상 기록에서)
-  const D = store.data, m = new Map(); for (const v of Object.values(D.videos)) for (const s of v.segments) if (String(s.lyricId).startsWith('shz-') && !D.plain[s.lyricId] && !D.customLrc[s.lyricId]) m.set(s.lyricId, s);
+  const D = store.data, m = new Map(); for (const v of Object.values(D.videos)) for (const s of v.segments) if (String(s.lyricId).startsWith('shz-') && !D.plain[s.lyricId] && !D.customLrc[s.lyricId] && !D.skip[s.lyricId]) { m.delete(s.lyricId); m.set(s.lyricId, s); }
   return [...m.values()].reverse();
 }
 function detail() {
-  return { ...engine.detail(), need: needList().slice(0, 12).map((s) => ({ id: s.lyricId, main: s.nm?.main || s.title, title: s.st || s.title, artist: s.nm?.artist || s.artist })), asr: { on: engine.autoOn, state: asr.state, pct: asr.pct, downloaded: asr.downloaded }, extOld: linked && extVer !== EXT_VER, seen: cfg.seen, soon: !linked && cfg.seen && !portFail && Date.now() - bornAt < 8000, version: VER, linked, portFail, hidden, upd: upd && { state: upd.state, version: upd.info?.version, notes: upd.info?.notes || '', pct: upd.pct }, cfg, browsers: browsers().map(({ id, name }) => ({ id, name })), moving, screenSize: disp().bounds, badKeys, words: store.data.words, log: logs.slice(-30),
+  return { ...engine.detail(), need: needList().slice(0, 60).map((s) => ({ id: s.lyricId, main: s.nm?.main || s.title, title: s.st || s.title, artist: s.nm?.artist || s.artist })), asr: { on: engine.autoOn, state: asr.state, pct: asr.pct, downloaded: asr.downloaded }, extOld: linked && extVer !== EXT_VER, seen: cfg.seen, soon: !linked && cfg.seen && !portFail && Date.now() - bornAt < 8000, version: VER, linked, portFail, hidden, upd: upd && { state: upd.state, version: upd.info?.version, notes: upd.info?.notes || '', pct: upd.pct }, cfg, browsers: browsers().map(({ id, name }) => ({ id, name })), moving, screenSize: disp().bounds, badKeys, words: store.data.words, log: logs.slice(-30),
     keyNames: Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, v[0]])), displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, name: `${i + 1}번 (${d.bounds.width}×${d.bounds.height})`, primary: d.id === screen.getPrimaryDisplay().id })) };
 }
 let found; function browsers() { // 설치된 크로미엄 계열 브라우저
@@ -147,15 +155,17 @@ async function picOf(x) {
   const yt = x.vid ? `https://i.ytimg.com/vi/${x.vid}/mqdefault.jpg` : null, art = await Promise.race([engine.artOf(x).catch(() => null), new Promise((r) => setTimeout(r, yt ? 1500 : 6000, null))]);
   for (const u of [art, yt]) if (u) { const d = await loadThumb(u).catch(() => null); if (d) return d; } return null;
 }
+const brief = (l, k) => engine.lyrics.songs(l, k).map((l) => { const n = names.quick(l[0].title, l[0].artist); return { ...slim(l[0]), vid: l[0].vid, main: l[0].ko || n.main, sub: l[0].ko ? n.main : n.sub }; });
 const slim = (r) => ({ id: r.id, title: r.title, artist: r.artist, album: r.album, duration: r.duration, plain: !!r.plain });
 const calls = {
   update,
   detail, shape, set: change, move: () => moveMode(!moving), moveDone: () => moving && moveMode(false), moveTo, setAdj: (v) => engine.setAdj(+v), nudge: (v) => engine.nudge(+v), adjAll: () => { const a = engine.adj(); change({ lead: Math.max(0, Math.min(3, Math.round((cfg.lead + a) * 10) / 10)) }); engine.setAdj(0); }, act: (k) => act[k]?.(), syncHere: (i) => engine.syncHere(i), fixLine: (i, ko) => engine.fixLine(i, ko),
   choose: (l) => engine.choose(l), paste: (t) => engine.setText(t),
+  skip: (ids) => { for (const id of [].concat(ids)) if (String(id).startsWith('shz-')) store.data.skip[id] = 1; store.save(); }, /* 가사를 못 찾은 곡 목록에서 치운다 */
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
   openBrowser: (id) => { const b = browsers().find((x) => x.id === id); clipboard.writeText(`${id}://extensions`); if (b) require('child_process').spawn(b.exe, ['--new-tab'], { detached: true, stdio: 'ignore' }).unref(); return !!b; },
-  search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => engine.lyrics.songs(await engine.find(q), 5).map((l) => { const n = names.quick(l[0].title, l[0].artist); return { ...slim(l[0]), vid: l[0].vid, main: l[0].ko || n.main, sub: l[0].ko ? n.main : n.sub }; }), pic: (x) => picOf({ title: String(x.title), artist: String(x.artist), duration: +x.duration || 0, vid: /^[\w-]{11}$/.test(x.vid) ? x.vid : null }),
-  notThis: () => engine.notThis(), chooseId: (id) => engine.take(id), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
+  search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => brief(await engine.find(q), 5), pic: (x) => picOf({ title: String(x.title), artist: String(x.artist), duration: +x.duration || 0, vid: /^[\w-]{11}$/.test(x.vid) ? x.vid : null }),
+  notThis: () => engine.notThis(), bring: () => engine.bring(), others: async () => brief(await engine.others(), 3), chooseId: (id, other) => engine.take(id, !!other), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
   webq: (q) => link.send({ type: 'openTab', url: 'https://search.naver.com/search.naver?query=' + encodeURIComponent(String(q).slice(0, 80) + ' 가사') }),
   word: (k, v) => { k = String(k || '').trim(); if (!k) return; if (v) store.data.words[k] = String(v).trim(); else delete store.data.words[k]; store.save(); reader.setWords(store.data.words); engine.reloadLines(); },
   extFolder: () => { clipboard.writeText(EXT); shell.showItemInFolder(path.join(EXT, 'manifest.json')); }, dataFolder: () => shell.openPath(DIR), forgetVideo: () => engine.forgetVideo(),
@@ -176,7 +186,7 @@ async function start(carry = null) {
   link.on('page', (m) => { const t = want || engine.seg?.raw; const n = t ? engine.setText(m.text, t) : 0; if (n) want = null; link.send({ type: 'imported', n, title: t?.nm?.main || t?.title }); pushStatus(); }); link.on('fail', (e) => { portFail = true; log(e); });
   link.on('answer', (m) => (m.yes ? engine.accept() : engine.reject())); link.on('open', () => openSettings());
   const pic = (x, like) => { if (!x.pic) (async () => (like.art && (await loadThumb(like.art).catch(() => null))) || picOf(like))().then((d) => { x.pic = d; engine.last = ''; }, () => {}); };
-  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; for (const x of P?.length > 1 ? P : [c]) pic(x, { title: x.title, artist: x.artist, duration: x.adur, ...x.list[0], art: x.st?.art }); });
+  engine.on('ask', (c) => { log(`물어봄: ${c.title} / ${c.artist}`); const P = engine.ask?.picks; for (const x of P?.length > 1 ? P : [c]) pic(x, { title: x.title, artist: x.artist, duration: x.adur, ...x.list[0], vid: x.list[0]?.vid || engine.vid?.id, art: x.st?.art }); });
   engine.on('confirm', (c) => { log(`처음 듣는 곡: ${c.title} / ${c.artist}`); pic(c, c); });
   engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); rest(); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */

@@ -167,7 +167,10 @@ class Lyrics {
     const [a, w, b] = await Promise.all([this.lookup(q, { upper, music: true }).catch(() => []), this._wide(q).catch(() => []), this._get('/search', { q }).catch(() => null)]); if (!a.length && !w.length && !b) throw new Error('가사 서버 응답 없음');
     const seen = new Set(), out = []; for (const x of [...a.filter((x) => x.conf >= 0.82 || (x.guess && !x.weak)), ...w, ...a.filter((x) => x.guess || x.conf >= 0.3), ...(b || []).filter((r) => r.syncedLyrics || r.plainLyrics).map((r) => ({ id: r.id, title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration, lrc: r.syncedLyrics || '', ...(r.syncedLyrics ? {} : { plain: r.plainLyrics }) }))]) if (!seen.has(x.id)) { seen.add(x.id); out.push(x); }
     const S = this.songs(out.filter((x) => x.lrc), 5).map((l) => l[0]), one = (x) => S.filter((y) => artNames(y.artist).some((n) => artNames(x.artist).includes(n))).length > 2; // 한 가수의 여러 곡이 나왔으면 적은 말은 가수 이름이다
-    return out.sort((x, y) => !!x.plain - !!y.plain).map((x) => (x.ko && mains(tokens(q, '')).length < 2 && one(x) ? { ...x, ko: '' } : x));
+    /* "감전 요네즈 켄시"에서 한국어 제목으로 고른 쪽이 가수 이름이면 남은 쪽을 쓴다. 결과들의 가수 칸에 더 많이 나오는 말이 가수다 */
+    const flat = (s) => (s || '').replace(/\s/g, '').toLowerCase(), lean = (k) => out.filter((x) => flat(x.title.replace(/\s*[(\[].*$/, '')) === flat(k)).length - out.filter((x) => flat(x.artist).includes(flat(k))).length;
+    const name = (k) => { const r = q.replace(k, ' ').replace(/\s+/g, ' ').trim(); return r !== q && lean(k) < 0 && (!r || (/[가-힣]/.test(r) && lean(r) > lean(k))) ? r : k; };
+    return out.sort((x, y) => !!x.plain - !!y.plain).map((x) => (x.ko && mains(tokens(q, '')).length < 2 && one(x) ? { ...x, ko: '' } : x.ko ? { ...x, ko: name(x.ko) } : x));
   }
   /** 설명란에 적힌 원곡: "원곡: https://youtu.be/…", "Original: 僕のこと / Mrs. GREEN APPLE" */
   async _origin(desc) {
