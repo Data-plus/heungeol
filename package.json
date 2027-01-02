@@ -1,7 +1,7 @@
 {
   "name": "heungeol",
   "productName": "흥얼",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "description": "유튜브에서 나오는 노래의 가사(일본어는 한글 독음)를 게임 화면 위에 띄우는 오버레이",
   "main": "app/main.js",
   "private": true,
@@ -60,5 +60,5 @@
     "type": "git",
     "url": "git+https://github.com/Data-plus/heungeol.git"
   },
-  "notes": "창 크기를 크게, 작게, 미니 세 단계로 바로 고를 수 있습니다. 모음 영상에서 오류 창이 뜨며 멈추던 문제도 고쳐져 있습니다."
+  "notes": "카드로 묻는 동안 뒤에서 미리 싱크를 맞춰 둡니다. 커버곡 가사가 절반쯤 빨리 나오고, 앞에 장면이 긴 공식 영상에서 가사가 안 나오던 문제를 고쳤습니다."
 }

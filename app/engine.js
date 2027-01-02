@@ -6,7 +6,7 @@ const { isJapanese } = require('./reading');
 const { align, fill, refine, spoken, overlap, morae, EARLY } = require('./align');
 const { pickLyrics } = require('./page-lyrics');
 
-const SAMPLE_SEC = 6, LONG_SEC = 10, LATE = 25, ASK_SEC = 8; // LATE: 이만큼(초) 들어도 모르면 사람에게 묻는다. ASK_SEC: 처음 듣는 곡인지 물어보고 대답이 없으면 이만큼 뒤에 시작한다
+const SAMPLE_SEC = 6, FIRST_SEC = 4, LONG_SEC = 10, HOP = 5, LATE = 25, ASK_SEC = 8; // FIRST_SEC: 처음 한 번은 짧게 듣고 바로 물어본다(음원은 3초면 알아낸다). HOP: 노랫소리로 자리를 찾는 동안에는 이만큼씩 끊어서 받아쓴다. LATE: 이만큼(초) 들어도 모르면 사람에게 묻는다. ASK_SEC: 처음 듣는 곡인지 물어보고 대답이 없으면 이만큼 뒤에 시작한다
 const P = 32000; // 16kHz 16bit 모노의 초당 바이트
 const thumbOf = (id) => (/^[\w-]{11}$/.test(id || '') ? `https://i.ytimg.com/vi/${id}/maxresdefault.jpg` : null);
 const noDb = (id) => typeof id === 'string' && id.startsWith('shz-'); // 가사 DB에 없는 곡
@@ -64,7 +64,7 @@ class Engine extends EventEmitter {
   }
   _load(s) {
     this.epoch++; this.busy = false; this._closeSeg(); this.ask = null; this.note = null; this.misses = 0; this.looks = new Map(); this.askedCh = null; /* busy를 풀지 않으면 앞 영상에서 듣던 중에 넘어왔을 때 영영 듣지 않는다 */
-    this.nextRec = this.now() + 800; this.cands = []; this.guess = []; this.eager = 0; this.ci = -2; this.no = 0; this.lost = null; this.spent = 0; this.shown = false; this.looked = false;
+    this.nextRec = this.now() + 400; this.tape = this.wrote = null; this.looking = null; this.mute = 0; this.cands = []; this.guess = []; this.eager = 0; this.ci = -2; this.no = this.noSec = 0; this.lost = null; this.spent = 0; this.shown = false; this.looked = false;
     this._meta(s);
     this._begin();
   }
@@ -74,7 +74,7 @@ class Engine extends EventEmitter {
     if (this._useLearned()) return;
     if (this.vid.medley || !this.vid.title) return;
     const ep = this.epoch;
-    this.busy = true;
+    let done; this.looking = new Promise((ok) => (done = ok)); /* 찾는 동안에도 소리는 듣고 있는다 */
     try {
       const found = await this.lyrics.lookup(this.vid.title, { upper: this.vid.duration, channel: this.vid.channel, desc: this.vid.desc });
       if (ep !== this.epoch || this.seg) return; this.looked = true; const no = this._nos(); if (no.size) for (let i = found.length - 1; i >= 0; i--) if (no.has(tiKey(found[i]))) found.splice(i, 1);
@@ -85,7 +85,7 @@ class Engine extends EventEmitter {
         this._setSeg(p, this._plain(text)); }
       else if (this.vid.sung && this.guess.some((x) => !x.weak)) this._fromTitle(); // 커버는 소리로 곡을 알아내기 어려우니 바로 물어본다. 본인 라이브는 소리부터 들어 본다
     } catch (e) { this._say('가사 서버에 연결하지 못했어요. 잠시 뒤 다시 시도합니다.'); }
-    finally { if (ep === this.epoch) { this.busy = false; this.nextRec = this.now() + 300; } }
+    finally { this.looking = null; done(); }
   }
 
   /** 시각 없는 가사를 이 영상 몫으로 담아 둔다 → 소리를 들으면서 시각을 만든다 */
@@ -122,7 +122,7 @@ class Engine extends EventEmitter {
     if (lyr.ko) raw.ko = lyr.ko; if (p.st) Object.assign(raw, p.st);
     this.seg = { raw, lines: null, at: this.now() }; this.lost = null; this._name(raw);
     if (noDb(lyr.id) && !this.store.data.customLrc[lyr.id]) this._build(); else this._lines(this.store.data.customLrc[lyr.id] || lyr.lrc);
-    if (remember) this._remember(raw); if (!raw.art) this._art(raw).catch(() => {});
+    if (remember) this._remember(raw); if (raw.source === 'title' && !raw.ear && this.autoOn && this._deaf) this._byEar(raw); /* 음원이 아닌 것을 이미 알면 바로 노랫소리로 맞춘다 */ if (!raw.art) this._art(raw).catch(() => {});
     this.misses = 0; this.note = null;
     if (was && (p.same || was.raw.key === raw.key || variant(was.raw, raw))) { this.seg.conf = was.conf; if (was.conf) was.conf.name ??= { title: was.raw.nm?.main || was.raw.title, sub: was.raw.nm?.sub || '', artist: was.raw.nm?.artist || was.raw.artist }; /* 카드에 적힌 이름이 갑자기 바뀌지 않게 */ this.seg.played = was.played; if (was.raw.fresh) raw.fresh = true; } /* 같은 곡의 다른 버전으로 바꾼 것뿐이면 다시 묻지 않는다 */
     else if (!p.ok && this.settings.askMode !== 'never' && !this._heardIt(raw)) { raw.fresh = true; this._confirm(); }
@@ -226,6 +226,46 @@ class Engine extends EventEmitter {
     return noDb(r.lyricId) || (r.ear && !this.seg.exact) || this._sings(x, x + LONG_SEC);
   }
   _sings(a, b) { return !!this.seg?.lines?.some((l, i, L) => l.orig && l.t < b && (L[i + 1]?.t ?? l.t + 6) > a); }
+  // ── 자리를 찾는 동안의 빠른 받아쓰기: 카드로 묻는 중에도 뒤에서 미리 해 두어서, 고르자마자 가사가 나오게 한다 ──
+  /** 음악 인식으로는 알 수 없는 영상인지(음원이 아님). 공식 영상은 앞에 장면이 길게 붙어 있기도 해서 24초어치는 들어 본다 */
+  get _deaf() { return this.vid.cover || this.vid.live ? this.no > 0 : this.no > 3 && this.noSec >= 24; }
+  _earKey(offset) { return 'vid-' + this.vid.id + (this.vid.medley ? '@' + Math.round(offset) : ''); }
+  _lang(lrc, t) { const L = parseLrc(lrc || '').filter((l) => l.text), ja = L.some((l) => isJapanese(l.text)); return ja || (!L.length && !/[가-힣]/.test(t)) ? 'japanese' : L.length ? (L.some((l) => /[가-힣]/.test(l.text)) ? 'korean' : 'english') : 'korean'; }
+  /** 노랫소리로 자리를 찾아야 하는 노래가 있으면 {key: 들은 말을 모을 곳, off: 노래가 시작하는 자리, lang} */
+  _ahead() {
+    const v = this.vid; if (!v || !this.autoOn || (this.st?.rate || 1) !== 1) return null; const r = this.seg?.raw, c = this.ask?.c; if (!v.cover && !v.live && !r?.ear && !this._deaf) return null; /* 음원이면 곡 인식만으로 금방 안다 */
+    let q; if (r) { if (r.source !== 'title' || this._placed(r) || this.seg.deaf || noDb(r.lyricId)) return null; q = { key: r.ear || this._earKey(r.offset), off: r.offset, lang: this._lang(this.seg.lrc, r.title + r.artist) }; }
+    else if (c && c.source !== 'audio') q = { key: this._earKey(c.offset || 0), off: c.offset || 0, lang: this._lang(c.list[0]?.lrc, c.title + c.artist) }; else return null;
+    return this.wrote?.key === q.key && this.wrote.lang === q.lang && this.wrote.n >= 15 ? null : q; /* 이만큼(75초) 해도 안 되면 느긋하게 듣는다 */
+  }
+  /** 들은 소리를 끊김 없이 이어 둔다(뒤쪽 20초) */
+  _tape(cap) {
+    const x1 = cap.t + cap.pcm.length / P, b = this.tape, gap = b ? cap.t - b.x1 : 9; let pcm = cap.pcm, x0 = cap.t; if (b && gap > -0.3 && gap < 2.5) { pcm = Buffer.concat([b.pcm, Buffer.alloc(Math.max(0, Math.round(gap * 16000)) * 2), cap.pcm]); x0 = x1 - pcm.length / P; }
+    const cut = Math.max(0, pcm.length - 20 * P) & ~1; this.tape = { pcm: cut ? Buffer.from(pcm.subarray(cut)) : pcm, x0: x0 + cut / P, x1 };
+  }
+  async _write() {
+    const q = this._ahead(), T = this.tape, v = this.vid; if (!q || !T || this.writing || this.asr.busy) return; let w = this.wrote; if (w?.key !== q.key || w.lang !== q.lang) { if (w?.key === q.key) delete this.store.data.heard[q.key]; w = this.wrote = { key: q.key, lang: q.lang, x1: -1e9, n: 0 }; } /* 다른 나라 말로 받아쓴 것은 못 쓴다 */
+    if (T.x1 - Math.max(T.x0, w.x1) < 4) return; const x0 = Math.max(T.x0, Math.min(T.x1 - LONG_SEC, w.x1 - 3)), a = Math.round((x0 - T.x0) * 16000) * 2; this.writing = true; w.x1 = T.x1; w.n++; let ok = false;
+    try { const ch = await this.asr.run(T.pcm.subarray(a), q.lang); if (ch && this.vid === v && this.wrote === w) { this._note(q.key, this._tidy(ch, T.x1 - x0, q.lang), x0 - q.off, T.x1 - q.off); ok = true; } } catch (e) { this.emit('log', String(e?.message || e)); } finally { this.writing = false; }
+    const r = this.seg?.raw; if (ok && r?.ear === q.key && this.vid === v) await this._heed(r).catch((e) => this.emit('log', String(e))); if (this.vid === v) this._write(); /* 그사이 모인 소리가 있으면 이어서 */
+  }
+  _tidy(l, sec, lang) { l = l.filter((y) => y.a < sec && y.text.trim() && y.text.length < 60 && !/視聴|字幕|ご覧|チャンネル登録|시청|구독|자막|감사합니다/.test(y.text) && y.b > y.a); return lang === 'korean' && l.length >= 4 && new Set(l.map((y) => y.text.trim())).size < l.length * 0.45 ? [] : l; } /* 같은 말만 되풀이하는 결과는 헛것을 받아쓴 것이라 버린다 */
+  /** 받아쓴 말을 적어 둔다. 겹친 부분은 가운데를 경계로 잇되, 이번에 거의 못 알아들었으면 먼저 들은 쪽을 남긴다 */
+  _note(k, ch, x0, x1) {
+    const c = ch.map((y) => ({ t0: +(x0 + y.a).toFixed(2), t1: +(x0 + y.b).toFixed(2), text: y.text.trim() })), h = (this.store.data.heard[k] ??= { c: [], s: [] }), o = h.s.find((y) => y[0] <= x0 && y[1] > x0), cnt = (l) => l.filter((y) => y.t0 >= x0 && y.t0 < (o ? Math.min(o[1], x1) : x0)).reduce((a, y) => a + y.text.length, 0);
+    const m = !o ? x0 : cnt(c) < cnt(h.c) * 0.6 ? Math.min(o[1], x1) : x0 + (Math.min(o[1], x1) - x0) / 2;
+    h.c = h.c.filter((y) => y.t0 < m || y.t0 >= x1).concat(c.filter((y) => y.t0 >= m)).sort((a, z) => a.t0 - z.t0);
+    h.s.push([x0, x1]); h.s.sort((a, z) => a[0] - z[0]); h.s = h.s.reduce((a, y) => { const l = a[a.length - 1]; if (l && y[0] <= l[1] + 1.5) l[1] = Math.max(l[1], y[1]); else a.push([...y]); return a; }, []);
+    this.store.save(); return h;
+  }
+  /** 새로 받아쓴 말로 지금 노래의 싱크를 다시 맞춘다 */
+  async _heed(raw) {
+    const h = this.store.data.heard[this._hk(raw)]; if (!h || this.seg?.raw !== raw) return; if (noDb(raw.lyricId)) return this._build();
+    const had = this.seg.exact; this._lines(this.seg.lrc); if (!raw.ear) await this._check(raw); else if (!had && this.seg.exact) this._say('노랫소리에 싱크를 맞췄어요', 2500);
+    if (!this.seg?.exact && this.seg?.raw === raw && (await this._vet(raw))) return; if (this.seg?.raw !== raw) return;
+    const got = h.s.reduce((a, y) => a + y[1] - y[0], 0); if (raw.ear && got > Math.min(300, Math.max(120, this._dur(raw) * 0.75)) && !this.seg?.exact && this.seg) { this.seg.deaf = raw.deaf = true; this._say('노랫소리로는 싱크를 맞추지 못했어요. 밀리면 Ctrl+Alt+←/→', 7000); }
+    else if (!raw.ear && got > 70 && !this.seg?.exact) { raw.noFit = true; this.emit('log', '이 곡은 소리로 줄을 맞추지 못함'); }
+  }
   async _listen(raw, pcm, x0) {
     const x1 = x0 + pcm.length / P, free = noDb(raw.lyricId), quick = free || (raw.ear && (!this.seg.exact || this._after(x1 - 4))); let b = this.buf;
     if (b?.raw === raw && x0 - b.x1 > -0.2 && x0 - b.x1 < 3) b = { raw, pcm: Buffer.concat([b.pcm, Buffer.alloc(Math.max(0, Math.round((x0 - b.x1) * 16000)) * 2), pcm]), x0: b.x0, x1 }; else b = { raw, pcm, x0, x1 };
@@ -233,8 +273,8 @@ class Engine extends EventEmitter {
     if (!quick && x1 - b.x0 < 19 && x1 < this._dur(raw) - 12 && this._sings(x1, x1 + LONG_SEC)) { b.part = true; this.buf = b; return; }
     const cut = Math.max(0, b.pcm.length - (free ? 10 : quick ? 2 : 5) * P) & ~1; this.buf = { raw, pcm: Buffer.from(b.pcm.subarray(cut)), x0: b.x0 + cut / P, x1 };
     const L = this.seg.lines || [], t = raw.title + raw.artist, lang = /[가-힣]/.test(t) && !L.some((l) => isJapanese(l.orig)) ? 'korean' : L.length && !L.some((l) => isJapanese(l.orig)) ? (L.some((l) => /[가-힣]/.test(l.orig)) ? 'korean' : 'english') : 'japanese';
-    const tidy = (l, sec) => { l = l.filter((y) => y.a < sec && y.text.trim() && y.text.length < 60 && !/視聴|字幕|ご覧|チャンネル登録|시청|구독|자막|감사합니다/.test(y.text) && y.b > y.a); return lang === 'korean' && l.length >= 4 && new Set(l.map((y) => y.text.trim())).size < l.length * 0.45 ? [] : l; }, size = (l) => l.reduce((a, y) => a + y.text.trim().length, 0);
-    let ch = await this.asr.run(b.pcm, lang); if (!ch) return; x0 = b.x0; ch = tidy(ch, b.pcm.length / P); /* 같은 말만 되풀이하는 결과는 헛것을 받아쓴 것이라 버린다 */
+    const tidy = (l, sec) => this._tidy(l, sec, lang), size = (l) => l.reduce((a, y) => a + y.text.trim().length, 0);
+    let ch = await this.asr.run(b.pcm, lang); if (!ch) return; x0 = b.x0; ch = tidy(ch, b.pcm.length / P);
     if (raw.ear && quick && !this.seg?.exact) { // 아직 위치를 모르는 커버: 거의 못 알아들었으면 앞 10초와 이어서 한 번 더 들어본다
       const p = this.prev, near = p?.raw === raw && Math.abs(x1 - pcm.length / P - p.x1) < 1; this.prev = { raw, pcm, x1 };
       if (size(ch) < 14) { // 앞부분이 없으면 시작점을 조금 옮겨서
@@ -242,17 +282,7 @@ class Engine extends EventEmitter {
         if (size(r.filter((y) => y.a + y0 >= x0)) > size(ch)) { ch = r; x0 = y0; }
       }
     }
-    const c = ch.map((y) => ({ t0: +(x0 + y.a).toFixed(2), t1: +(x0 + y.b).toFixed(2), text: y.text.trim() }));
-    const k = this._hk(raw), h = (this.store.data.heard[k] ??= { c: [], s: [] }), o = h.s.find((y) => y[0] <= x0 && y[1] > x0), cnt = (l) => l.filter((y) => y.t0 >= x0 && y.t0 < (o ? Math.min(o[1], x1) : x0)).reduce((a, y) => a + y.text.length, 0);
-    const m = !o ? x0 : cnt(c) < cnt(h.c) * 0.6 ? Math.min(o[1], x1) : x0 + (Math.min(o[1], x1) - x0) / 2; // 겹친 부분은 가운데를 경계로 잇되, 이번에 거의 못 알아들었으면 먼저 들은 쪽을 남긴다
-    h.c = h.c.filter((y) => y.t0 < m || y.t0 >= x1).concat(c.filter((y) => y.t0 >= m)).sort((a, z) => a.t0 - z.t0);
-    h.s.push([x0, x1]); h.s.sort((a, z) => a[0] - z[0]); h.s = h.s.reduce((a, y) => { const l = a[a.length - 1]; if (l && y[0] <= l[1] + 1.5) l[1] = Math.max(l[1], y[1]); else a.push([...y]); return a; }, []);
-    this.store.save(); if (this.seg?.raw !== raw) return;
-    if (free) return this._build();
-    const had = this.seg.exact; this._lines(this.seg.lrc); if (!raw.ear) await this._check(raw); else if (!had && this.seg.exact) this._say('노랫소리에 싱크를 맞췄어요', 2500);
-    if (!this.seg?.exact && this.seg?.raw === raw && (await this._vet(raw))) return; if (this.seg?.raw !== raw) return;
-    const got = h.s.reduce((a, y) => a + y[1] - y[0], 0); if (raw.ear && got > Math.min(300, Math.max(120, this._dur(raw) * 0.75)) && !this.seg?.exact && this.seg) { this.seg.deaf = raw.deaf = true; this._say('노랫소리로는 싱크를 맞추지 못했어요. 밀리면 Ctrl+Alt+←/→', 7000); }
-    else if (!raw.ear && got > 70 && !this.seg?.exact) { raw.noFit = true; this.emit('log', '이 곡은 소리로 줄을 맞추지 못함'); }
+    this._note(this._hk(raw), ch, x0, x1); return this._heed(raw);
   }
   // 싱크가 크게 틀린 가사 걸러내기: 실제로 들린 시각과 비교해서 더 잘 맞는 가사로 교체
   async _check(raw) {
@@ -289,7 +319,7 @@ class Engine extends EventEmitter {
   reloadLines() { if (this.seg) this._activate(this.seg.raw); }
 
   _seeked() {
-    this.epoch++; this.busy = false; this.drift = null;
+    this.epoch++; this.busy = false; this.drift = null; this.tape = null; this.looking = null;
     if (this._useLearned()) return;
     if (this.ask) this.ask = null; if (!this.lost || this.lost.at > 0) { this.lost = null; this.spent = 0; } /* 다른 곳으로 옮겼으니 처음부터 다시 들어 본다 */
     const r = this.seg?.raw, t = this.pos();
@@ -332,7 +362,7 @@ class Engine extends EventEmitter {
     this._emit();
   }
   _wantRec() {
-    if (this.ask) return this.now() - this.ask.at > 12000;
+    if (this._ahead()) return true; if (this.ask) return this.ask.c.source !== 'audio' || this.now() - this.ask.at > 12000; /* 제목만 보고 묻는 중이면 그사이 소리로도 확인한다 */
     const r = this.seg?.raw; if (!r) return true;
     if (this._wantAsr()) return true;
     if (r.source === 'manual' && r.verified >= 1) return false;
@@ -344,34 +374,40 @@ class Engine extends EventEmitter {
   async _recognize() {
     const ep = this.epoch; this.busy = true; let wait = 4, got = false;
     try {
-      const long = this._wantAsr(), was = this.seg?.raw; const cap = await this.capture(long ? LONG_SEC : SAMPLE_SEC);
+      const fast = !!this._ahead(), long = !fast && this._wantAsr(), was = this.seg?.raw; const cap = await this.capture(fast ? HOP : long ? LONG_SEC : this.misses % 3 === 2 ? SAMPLE_SEC : FIRST_SEC);
       if (ep !== this.epoch) return;
-      if (!cap || cap.videoId !== this.vid.id) { wait = this.eager ? 1 : 5; return; } got = true;
-      const full = cap.pcm, x0 = cap.t; if (long) { const cut = Math.max(0, full.length - SAMPLE_SEC * 32000) & ~1; cap.pcm = full.subarray(cut); cap.t += cut / 32000; }
-      /* 라이브는 첫 몇 초가 함성일 때가 많아서, 위치를 찾을 때까지 몇 번 더 인식해 본다 */ const sure = long && was && !!was.ear && ((this.vid.cover && !this.vid.live) || this.seg?.exact > 0 || this.no >= 6) || long && was && !was.ear && was.verified >= 2 && was.to - this.pos() > 2 && Math.abs(was.to - (was.seen || 0)) > 3; // 이미 배운 구간이면 곡 확인은 건너뛴다
-      const hit = sure ? { status: 'known' } : await this.recognize(cap.pcm);
-      const keep = () => { if (long && was && this.seg?.raw === was) this._listen(was, full, x0 - was.offset).catch((e) => this.emit('log', String(e))); };
-      if (ep !== this.epoch) return; if (sure) { keep(); wait = 0.1; return; }
-      this.emit('log', `인식 ${cap.t.toFixed(1)}초: ${hit.status} ${hit.title || ''} ${hit.status === 'match' ? (cap.t - hit.offset).toFixed(2) : hit.code || ''}`);
-      if (ep !== this.epoch) return;
-      if (hit.status === 'match' && this.seg?.raw.mine && this._nos().has(songKey(hit.title, hit.artist))) hit.status = 'nomatch'; /* 사람이 물리고 다른 곡을 고른 뒤에는, 물린 곡이 또 들려도 따르지 않는다 */
-      if (hit.status === 'match') {
-        hit.videoOffset = cap.t - hit.offset * 1; hit.at = cap.t; const o = was?.offset; wait = await this._onHit(hit, ep); if (was && this.seg?.raw === was && Math.abs(was.offset - o) < 0.5) { keep(); if (this._wantAsr()) wait = 0.1; }
-      } else if (hit.status === 'limited') { this._say('음악 인식 요청이 많아 잠시 쉬었다가 다시 시도해요.'); wait = 90; }
-      else if (hit.status === 'silent') wait = 2;
-      else {
-        this.misses++; if (hit.status === 'nomatch') this.no++; wait = Math.min(30, 2 + this.misses * 3);
-        const q = this.seg?.raw; if (q && q.source === 'title' && !q.ear && q.verified < 2) { if (this.autoOn) { if (this.no >= (this.vid.cover || this.vid.live ? 1 : 3) || this.misses >= 6) this._byEar(q); } else if (this.no >= 3 || this.misses >= 6) q.blind = true; }
-        if (this.seg) { keep(); wait = this._wantAsr() ? 0.1 : hit.status === 'nomatch' && !this._placed() ? 1 : this.vid.medley ? (this.misses < 3 ? 1 : this.checkGap) : this.seg.raw.verified ? this.checkGap : Math.min(20, this.misses * 3); if (!this.vid.medley && this.no >= 3) { this.seg.raw.verified = 2; if (this.seg.raw.source === 'title' && !this.seg.raw.ear) this._say(this.autoOn ? '소리로는 싱크 확인이 안 되는 영상이에요. 밀리면 Ctrl+Alt+←/→' : '음원이 아니라 싱크 확인이 안 돼요. 설정에서 정밀 싱크를 켜면 노랫소리로 맞춰요', 7000); } }
-        else if (!this._fromTitle() && this.misses >= (this.vid.cover ? 1 : 2)) await this._fromChapter();
-        if (!this.seg && !this.ask && ep === this.epoch) wait = this._eager() ? 0.5 : Math.min(wait, this.misses > 6 ? 30 : 15);
-      }
+      if (!cap || cap.videoId !== this.vid.id) { wait = this.eager ? 1 : 5; return; } got = true; this._tape(cap);
+      if (!fast) { wait = await this._identify(cap, ep, was, long); return; }
+      /* 자리를 찾는 동안에는 끊김 없이 이어 듣고, 곡 확인은 그 옆에서 가끔만 한다 */ wait = 0.05; this._write(); const r = this.seg?.raw; if (this.iding || this.now() < (this.mute || 0) || this.no >= (this.vid.cover || this.vid.live ? 6 : 14) || (r?.ear && this.vid.cover && !this.vid.live)) return;
+      this.iding = true; this.mute = this.now() + (this.vid.cover || this.vid.live ? 7500 : 4000); this._identify(cap, ep, was, false).then((w) => { if (w >= 60) this.mute = this.now() + w * 1000; }, (e) => this.emit('log', String(e?.message || e))).finally(() => { this.iding = false; if (ep === this.epoch) this._write(); });
     } catch (e) { if (ep === this.epoch) { this.misses++; wait = Math.min(40, 5 + this.misses * 5); this.emit('log', String(e?.message || e)); } }
-    finally { if (ep === this.epoch) { this.busy = false; if (got && wait < 60 && this._wantAsr()) wait = 0.1; this.nextRec = this.now() + wait * 1000; } }
+    finally { if (ep === this.epoch) { this.busy = false; if (got && wait < 60 && (this._ahead() || this._wantAsr())) wait = 0.05; this.nextRec = this.now() + wait * 1000; } }
+  }
+  /** 들은 소리로 무슨 곡의 몇 초인지 알아본다. 반환: 다음에 들을 때까지 쉴 시간(초) */
+  async _identify(cap, ep, was, long) {
+    const full = cap.pcm, x0 = cap.t; cap = { ...cap }; if (long) { const cut = Math.max(0, full.length - SAMPLE_SEC * 32000) & ~1; cap.pcm = full.subarray(cut); cap.t += cut / 32000; }
+    /* 라이브는 첫 몇 초가 함성일 때가 많아서, 위치를 찾을 때까지 몇 번 더 인식해 본다 */ const sure = long && was && !!was.ear && ((this.vid.cover && !this.vid.live) || this.seg?.exact > 0 || this.no >= 6) || long && was && !was.ear && was.verified >= 2 && was.to - this.pos() > 2 && Math.abs(was.to - (was.seen || 0)) > 3; // 이미 배운 구간이면 곡 확인은 건너뛴다
+    const hit = sure ? { status: 'known' } : await this.recognize(cap.pcm); if (this.looking) await this.looking; /* 제목으로 찾던 결과가 먼저다 */
+    const keep = () => { if (long && was && this.seg?.raw === was) this._listen(was, full, x0 - was.offset).catch((e) => this.emit('log', String(e))); };
+    if (ep !== this.epoch) return 1; if (sure) { keep(); return 0.1; } was ??= this.vid.medley ? null : this.seg?.raw; let wait = 2;
+    this.emit('log', `인식 ${cap.t.toFixed(1)}초: ${hit.status} ${hit.title || ''} ${hit.status === 'match' ? (cap.t - hit.offset).toFixed(2) : hit.code || ''}`);
+    if (hit.status === 'match' && this.seg?.raw.mine && this._nos().has(songKey(hit.title, hit.artist))) hit.status = 'nomatch'; /* 사람이 물리고 다른 곡을 고른 뒤에는, 물린 곡이 또 들려도 따르지 않는다 */
+    if (hit.status === 'match') {
+      hit.videoOffset = cap.t - hit.offset * 1; hit.at = cap.t; hit.sec = cap.pcm.length / P; const o = was?.offset; wait = await this._onHit(hit, ep); if (was && this.seg?.raw === was && Math.abs(was.offset - o) < 0.5) { keep(); if (this._wantAsr()) wait = 0.1; }
+    } else if (hit.status === 'limited') { this._say('음악 인식 요청이 많아 잠시 쉬었다가 다시 시도해요.'); wait = 90; }
+    else if (hit.status === 'silent') wait = 2;
+    else {
+      this.misses++; if (hit.status === 'nomatch') { this.no++; this.noSec = (this.noSec || 0) + cap.pcm.length / P; } wait = Math.min(30, 2 + this.misses * 3);
+      const q = this.seg?.raw; if (q && q.source === 'title' && !q.ear && q.verified < 2) { if (this.autoOn) { if (this._deaf || this.misses - this.no >= 6 || this.misses >= 9) this._byEar(q); } else if (this.no >= 3 || this.misses >= 6) q.blind = true; }
+      if (this.seg) { keep(); wait = this._wantAsr() ? 0.1 : hit.status === 'nomatch' && !this._placed() ? 0.5 : this.vid.medley ? (this.misses < 3 ? 1 : this.checkGap) : this.seg.raw.verified ? this.checkGap : Math.min(20, this.misses * 3); if (!this.vid.medley && this.no >= 3 && this._deaf) { this.seg.raw.verified = 2; if (this.seg.raw.source === 'title' && !this.seg.raw.ear) this._say(this.autoOn ? '소리로는 싱크 확인이 안 되는 영상이에요. 밀리면 Ctrl+Alt+←/→' : '음원이 아니라 싱크 확인이 안 돼요. 설정에서 정밀 싱크를 켜면 노랫소리로 맞춰요', 7000); } }
+      else if (!this._fromTitle() && this.misses >= (this.vid.cover ? 1 : 2)) await this._fromChapter();
+      if (!this.seg && !this.ask && ep === this.epoch) wait = this._eager() ? 0.5 : Math.min(wait, this.misses > 6 ? 30 : 15);
+    }
+    return wait;
   }
 
   async _onHit(hit, ep) {
-    this.misses = 0; this.no = 0;
+    this.misses = 0; this.no = this.noSec = 0;
     const r = this.seg?.raw;
     const same = r && (r.key === songKey(hit.title, hit.artist) || r.shz === hit.key || (sim(r.title, hit.title) > 0.8 && sim(r.artist, hit.artist) > 0.4)
       || (!this.vid.medley && sim(this.vid.title, hit.title) >= 0.72));
@@ -386,7 +422,7 @@ class Engine extends EventEmitter {
 
   async _calibrate(hit, ep) {
     const r = this.seg.raw; if (r.ear) { if (this.seg.exact || r.mis) return 20; delete r.ear; } /* 이미 노랫소리로 맞췄으면 그대로 둔다 */
-    r.shz = hit.key; if (!r.st) { Object.assign(r, { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }); this._name(r); } if (Math.abs(hit.videoOffset - r.offset) < 1) r.heard = hit.at + SAMPLE_SEC;
+    r.shz = hit.key; if (!r.st) { Object.assign(r, { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }); this._name(r); } if (Math.abs(hit.videoOffset - r.offset) < 1) r.heard = hit.at + (hit.sec || SAMPLE_SEC);
     if (r.source === 'manual') { r.verified = 2; return 20; }
     if (!r.adur) {
       r.adur = await this.trackDuration(hit); if (ep !== this.epoch || this.seg?.raw !== r) return 2;
@@ -401,12 +437,12 @@ class Engine extends EventEmitter {
     }
     const d = hit.videoOffset - r.offset;
     if (Math.abs(d) <= 1) { r.offset = r.verified ? r.offset + d / 2 : hit.videoOffset; r.verified++; r.source = 'audio'; this.drift = null; this.store.save(); return this.vid.medley ? this.checkGap : 12; }
-    if (r.source === 'title' && !r.verified) { r.offset = hit.videoOffset; r.source = 'audio'; r.verified = 1; this.store.save(); return 8; }
+    if (r.source === 'title' && (!r.verified || !this._placed(r))) { r.offset = hit.videoOffset; r.source = 'audio'; r.verified = 1; this.store.save(); return 8; }
     if (this.drift != null && Math.abs(this.drift - hit.videoOffset) < 1) { // 두 번 연속 같은 값 → 반복 재생이거나 편집된 지점
       this.drift = null;
       if (this.vid.medley) {
         const cut = this._boundary(r, hit);
-        r.to = cut; const n = { ...r, from: cut, to: hit.at + 1, offset: hit.videoOffset, verified: 1, heard: hit.at + SAMPLE_SEC }; delete n.pin; if (Math.abs(n.adj || 0) > 5) delete n.adj; if (this.bare.has(r)) this.bare.add(n);
+        r.to = cut; const n = { ...r, from: cut, to: hit.at + 1, offset: hit.videoOffset, verified: 1, heard: hit.at + (hit.sec || SAMPLE_SEC) }; delete n.pin; if (Math.abs(n.adj || 0) > 5) delete n.adj; if (this.bare.has(r)) this.bare.add(n);
         this._remember(n); this.seg = { ...this.seg, raw: n }; /* 줄·폭·싱크는 그대로 두고 곡이 놓인 자리만 바꾼다 */
       } else { r.offset = hit.videoOffset; r.verified = 1; this.store.save(); }
       return 15;
@@ -452,7 +488,7 @@ class Engine extends EventEmitter {
       if (ep !== this.epoch) return 1;
     }
     this._merge(good);
-    const cand = { st: { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }, key, from: hit.from, heard: t + SAMPLE_SEC, shz: hit.key, title: hit.title, artist: hit.artist, offset: hit.videoOffset, t, list: good, adur, source: 'audio', again, sure };
+    const cand = { st: { st: hit.title, sa: hit.artist, apple: hit.appleId, art: hit.art }, key, from: hit.from, heard: t + (hit.sec || SAMPLE_SEC), shz: hit.key, title: hit.title, artist: hit.artist, offset: hit.videoOffset, t, list: good, adur, source: 'audio', again, sure };
     return this._offer(cand, old);
   }
   /** 아직 맞다는 대답을 듣지 못한 곡들. 묻고 있는 카드, 또는 대답 없이 시작한 곡 */
@@ -483,7 +519,7 @@ class Engine extends EventEmitter {
   // 커버·라이브: 음원이 아니라 곡 인식으로는 위치를 알 수 없다 → 이 영상의 노랫소리를 받아써서 가사와 맞춘다
   _byEar(r) {
     const m = this.vid.medley, next = this.vid.chapters.find((c) => c.start > r.offset + 5)?.start ?? this.vid.duration ?? 1e9;
-    r.ear = 'vid-' + this.vid.id + (m ? '@' + Math.round(r.offset) : ''); r.edur = m ? Math.min(next - r.offset, (r.ldur || 240) * 1.15 + 30) : this.vid.duration || r.ldur || 240; r.verified = 2; this.store.save(); this.buf = null; if (noDb(r.lyricId)) this._build(); if (!r.art) this._art(r).catch(() => {});
+    r.ear = this._earKey(r.offset); if (this.wrote?.key === r.ear && this.wrote.lang !== this._lang(this.seg?.raw === r ? this.seg.lrc : '', r.title + r.artist)) { delete this.store.data.heard[r.ear]; this.wrote = null; } r.edur = m ? Math.min(next - r.offset, (r.ldur || 240) * 1.15 + 30) : this.vid.duration || r.ldur || 240; r.verified = 2; this.store.save(); this.buf = null; if (noDb(r.lyricId)) this._build(); else if (this.seg?.raw === r && this.seg.lrc && this.store.data.heard[r.ear]) this._lines(this.seg.lrc); if (!r.art) this._art(r).catch(() => {});
   }
   // 음악 인식을 거치지 않은 곡은 앨범 그림이 없다 → 원곡의 그림을 찾아 쓴다
   async _art(r) { const u = await this.artOf(r).catch(() => null); if (r.art) return; if (u) { r.art = u; this.store.save(); } else this.bare.add(r); this.last = ''; }

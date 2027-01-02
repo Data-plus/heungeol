@@ -88,14 +88,14 @@ function vote(src, heard, near = 0) {
   return { g, q: peak[0], heard: H.length, n: new Set(on.map((x) => x[2])).size, lines: new Set(on.map((x) => x[3])), times: on.map((x) => x[2]) };
 }
 /** 밀린 정도가 서로 다른 토막들. 1절만 부르고 건너뛰는 식으로 구성이 바뀌면 그 뒤는 남은 소리로 다시 투표한다 */
-function pieces(src, heard) {
+function pieces(src, heard, early = false) {
   const found = []; let rest = heard; // 점수가 충분하거나, 들은 게 적어도 그중 많은 부분이 한곳을 가리키면 믿는다
-  while (found.length < 4 && rest.length >= 4) { const v = vote(src, rest, found[0]?.g ?? 0); if (!v || v.n < 8 || v.lines.size < 2 || !(v.q >= 6 || (!found.length && v.q >= 4 && v.q >= v.heard * 0.16))) break; found.push(v); rest = rest.filter((h) => !v.times.some((t) => Math.abs(t - h.t0) < 5)); }
+  while (found.length < 4 && rest.length >= 4) { const v = vote(src, rest, found[0]?.g ?? 0); /* early: 막 부르기 시작해 들은 게 한두 줄뿐이어도, 그 대부분이 한곳만 가리키면 그 자리로 본다 */ const one = early && !found.length && v && v.heard <= 60 && v.n >= 8 && v.q >= 4 && v.q >= v.heard * 0.25; if (!one && (!v || v.n < 8 || v.lines.size < 2 || !(v.q >= 6 || (!found.length && v.q >= 4 && v.q >= v.heard * 0.16)))) break; found.push(v); rest = rest.filter((h) => !v.times.some((t) => Math.abs(t - h.t0) < 5)); }
   return found;
 }
 /** 줄마다 밀린 정도 */
 function shifts(src, heard) {
-  const found = pieces(src, heard); if (!found.length) return null;
+  const found = pieces(src, heard, true); if (!found.length) return null;
   return src.map((_, i) => { let b = null; for (const v of found) for (const k of v.lines) { const d = Math.abs(k - i); if (!b || d < b[0]) b = [d, v.g]; } return b[1]; });
 }
 
@@ -105,7 +105,7 @@ const warp = (L, b) => (b === 1 ? L : L.map((l) => ({ ...l, t: l.t * b })));
  * 빠르기가 맞으면 들린 글자들이 한 토막으로 모이고, 틀리면 여러 토막으로 흩어진다. 지금까지의 빠르기(prev)보다 뚜렷하게 나을 때만 바꾼다
  */
 function tempo(src, heard, prev = 1) {
-  const pow = (b) => pieces(warp(src, b), heard).reduce((a, v, i) => a + v.q * 0.35 ** i, 0), at = new Map(), ask = (b) => { b = Math.round(b * 1000) / 1000; if (!at.has(b)) at.set(b, pow(b)); return at.get(b); }, one = ask(1), was = ask(prev);
+  const pow = (b) => pieces(warp(src, b), heard, true).reduce((a, v, i) => a + v.q * 0.35 ** i, 0), at = new Map(), ask = (b) => { b = Math.round(b * 1000) / 1000; if (!at.has(b)) at.set(b, pow(b)); return at.get(b); }, one = ask(1), was = ask(prev);
   for (let b = 0.7; b < 1.5; b += 0.025) ask(b); const top = () => [...at].sort((x, y) => y[1] - x[1])[0]; for (const d of [0.012, 0.006]) { const [b] = top(); ask(b - d); ask(b + d); }
   const [b, q] = top(); return q > Math.max(one, was) * 1.2 + 2 ? b : one >= was * 0.95 ? 1 : prev;
 }
@@ -136,11 +136,11 @@ function fit(lines, heard, dur, loose, hint) {
   const a = heard[0].t0 - 1, b = heard[heard.length - 1].t1 + 1;
   // 1) 가사 전체가 크게 밀려 있는지
   const all0 = align(src, heard, dur).map((x, i) => (x.t != null && x.conf > 0.6 ? x.t - src[i].t : null)), free = all0.filter((x) => x != null);
-  const gs = loose ? shifts(src, heard) || (hint != null ? src.map(() => hint) : null) : null; if (loose && !gs) return { lines: plain, shift: EARLY, n: 0 };
+  const at0 = loose && shifts(src, heard), gs = loose ? at0 || (hint != null ? src.map(() => hint) : null) : null; if (loose && !gs) return { lines: plain, shift: EARLY, n: 0 };
   let g = 0; if (!loose && free.length >= 3) { const m = mid(free); if (mid(free.map((x) => Math.abs(x - m))) < 0.5 && Math.abs(m) > 1) g = m; } if (!loose && !g && Math.abs(hint || 0) > 1) g = hint;
   // 2) 제 위치 근처에서 줄별로 다시 짝짓기
   const base = (i) => (gs ? gs[i] : g || EARLY), al = align(src, heard, dur, src.map((l, i) => l.t + base(i)));
-  const cand = al.map((x, i) => (x.t != null && x.conf >= 0.5 && x.k0 <= 3 ? x.t - src[i].t : null)); const ds = cand.filter((x) => x != null); if (ds.length < 2) return { lines: plain, shift: EARLY, n: 0 };
+  const cand = al.map((x, i) => (x.t != null && x.conf >= 0.5 && x.k0 <= 3 ? x.t - src[i].t : null)); const ds = cand.filter((x) => x != null); if (ds.length < (at0 ? 1 : 2)) return { lines: plain, shift: EARLY, n: 0 };
   const all = mid(ds);
   const ok = cand.map((d, i) => { // 앞뒤 줄들과 동떨어진 값은 버린다
     if (d == null) return null; const nb = []; for (let k = Math.max(0, i - 3); k <= Math.min(cand.length - 1, i + 3); k++) if (k !== i && cand[k] != null && (!gs || Math.abs(gs[k] - gs[i]) < 0.9)) nb.push(cand[k]);

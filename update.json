@@ -1,9 +1,9 @@
 {
- "version": "1.5.5",
+ "version": "1.5.6",
  "base": "b5d51b779e7368dc",
- "notes": "창 크기를 크게, 작게, 미니 세 단계로 바로 고를 수 있습니다. 모음 영상에서 오류 창이 뜨며 멈추던 문제도 고쳐져 있습니다.",
+ "notes": "카드로 묻는 동안 뒤에서 미리 싱크를 맞춰 둡니다. 커버곡 가사가 절반쯤 빨리 나오고, 앞에 장면이 긴 공식 영상에서 가사가 안 나오던 문제를 고쳤습니다.",
  "size": {
-  "app/align.js": 18175,
+  "app/align.js": 18484,
   "app/art.js": 4081,
   "app/asr-model.js": 3287,
   "app/asr-worker.js": 4988,
@@ -11,7 +11,7 @@
   "app/core.js": 30049,
   "app/crowd.js": 8783,
   "app/dict.js": 3999,
-  "app/engine.js": 82993,
+  "app/engine.js": 88960,
   "app/fonts.css": 117032,
   "app/fonts/LICENSE-dongle.txt": 4386,
   "app/fonts/LICENSE-gowun-batang.txt": 4397,
@@ -332,7 +332,7 @@
   "extension/popup.js": 2201
  },
  "files": {
-  "app/align.js": "46ff9e7758cae98fd5a63972bd31a472f736cd8072f498b2ef8f6d4ee3660295",
+  "app/align.js": "8aa91eb97394b2025b87c0731778a4be2e42caa565887be0899d4d6909f7c069",
   "app/art.js": "312c8bb5671e3233bb077ae73097b918f1bdd3c05dafd50cf0937230c2a1d3e7",
   "app/asr-model.js": "fef1bd25610e645537a3f9319625cdf7f9c5bc07cd0620266398f373d17a0607",
   "app/asr-worker.js": "b73e4d6cbfef6c8cf7eae3434e68455e0096f52290c832206419a9b04799ab1d",
@@ -340,7 +340,7 @@
   "app/core.js": "1931cc9c49d60d9c55065621b62cc6cf8d640258f5ec870e3340ed555b933705",
   "app/crowd.js": "21aabef75c3c0b2ed07283aa880ca87a9c8826ca10d5bc1844179b07aa554c32",
   "app/dict.js": "5e6cfd711bf273b96d00c825a5299d275c41e40323b5c44bea4fe862afb8120f",
-  "app/engine.js": "58fd96e45dc1144320149e7d362b562b4c7d2207e076fc40c3caea8fc01e99e7",
+  "app/engine.js": "f569c18e781894fa2d8d88a34ce9f4320ca98097e8699b8ed17752425f8e59a8",
   "app/fonts.css": "1d112e202936400d383ed950306decabe626a0745f899e845752e5c7d1fe4154",
   "app/fonts/LICENSE-dongle.txt": "f9e59049e824264bffd626d0901cfcaac9d5ba756988b904d3e3e0e233493607",
   "app/fonts/LICENSE-gowun-batang.txt": "49a57cc769fa9affd6eefb9070a61e3d3f6b757c97cafb15848bc6d1c81acc78",
