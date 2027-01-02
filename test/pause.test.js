@@ -25,3 +25,11 @@ test('멈춘 사이에 다른 영상으로 넘어가면, 그 영상은 다시 �
   let n = 0, was = null; const seen = []; await rig({ title: MV, sung: [{ t0: 10, lines: B }], to: 60, hear, net: (...a) => { n++; return fake(...a); }, on: { tick: (e, t) => {
     if (!e.did && t > 25) { e.did = 1; e.pause(true); was = n; } if (e.did === 1) { e.onState({ videoId: 'w', title: '가로등 (해솔) 커버', channel: '해솔', duration: 200, chapters: [], t: t - 25, ts: e.now(), rate: 1 }); if (t > 45) { e.did = 2; assert.equal(n, was); assert.equal(e.vid.id, 'v'); e.pause(false); seen.push(e.vid.id, e.seg); } } } } }); assert.deepEqual(seen, ['w', null]); assert.ok(n > was);
 });
+test('카드를 띄워 둔 채 영상이나 흥얼을 오래 멈춰도 카드는 그대로 있다', async () => {
+  for (const how of ['영상', '흥얼']) { let step = 0, at = 0, kept = null; await rig({ title: '가로등 (해솔) 커버', sung: [{ t0: 300, lines: A }], duration: 190, to: 110, on: { tick: (e) => { const s = e.st;
+    if (!step && e.view().ask) { step = 1; at = e.now(); if (how === '흥얼') e.pause(true); } if (step !== 1) return; if (how === '영상') e.onState({ ...s, paused: true, t: 1, ts: e.now() }); if (e.now() - at > 90000) { step = 2; if (how === '흥얼') e.pause(false); kept = e.view().ask?.picks?.length; } } } }); assert.equal(step, 2); assert.equal(kept, 2, how); }
+});
+test('안내에 적는 단축키는 바꿔 둔 키를 따른다', () => {
+  const { Engine, Store } = require('./rig'), e = (keys) => new Engine({ store: new Store(null), settings: { keys } });
+  assert.equal(e({ slower: 'Control+Alt+Left', faster: 'Control+Alt+Right' })._hot('. 밀리면 ', 'slower', 'faster'), '. 밀리면 Ctrl+Alt+←/→'); assert.equal(e({ slower: 'F7', faster: 'F8' })._hot('. 밀리면 ', 'slower', 'faster'), '. 밀리면 F7/F8'); assert.equal(e({ no: null })._hot('. 다른 노래면 ', 'no'), '');
+});

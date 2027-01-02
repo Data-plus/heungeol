@@ -1,7 +1,7 @@
 {
   "name": "heungeol",
   "productName": "흥얼",
-  "version": "1.5.9",
+  "version": "1.5.10",
   "description": "유튜브에서 나오는 노래의 가사(일본어는 한글 독음)를 게임 화면 위에 띄우는 오버레이",
   "main": "app/main.js",
   "private": true,
@@ -60,5 +60,5 @@
     "type": "git",
     "url": "git+https://github.com/Data-plus/heungeol.git"
   },
-  "notes": "일시정지가 생겼습니다(Ctrl+Alt+P). 다른 영상을 볼 때 누르면 듣지도 찾지도 않고, 다시 시작하면 그때 나오는 영상부터 이어집니다."
+  "notes": "창이 좁을 때 버튼이 노래 제목을 밀어내던 문제를 고쳤습니다. 영상을 오래 멈춰 두면 카드가 사라지던 문제와 안내에 적힌 단축키가 바꾼 키와 다르던 문제도 고쳤습니다."
 }

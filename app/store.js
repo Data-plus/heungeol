@@ -24,9 +24,11 @@ class Store {
     fs.renameSync(this.file + '.tmp', this.file);
   }
   video(id) { return (this.data.videos[id] ??= { segments: [], rejected: [], at: Date.now() }); }
+  /** 노랫소리를 들은 기록이 있는 곡 수. 카드만 띄웠다가 고르지 않은 곡은 세지 않는다 */
+  _synced() { const S = new Set(); for (const v of Object.values(this.data.videos)) for (const r of v.segments) { const k = r.ear || (r.shz ? 'shz-' + r.shz : String(r.lyricId)); if (this.data.heard[k]) S.add(k); } return S.size; }
   stats() {
     const d = this.data;
-    return { videos: Object.values(d.videos).filter((v) => v.segments.length).length, songs: Object.keys(d.known).length, shifts: Object.keys(d.adj).length, exact: Object.keys(d.heard).length,
+    return { videos: Object.values(d.videos).filter((v) => v.segments.length).length, songs: Object.keys(d.known).length, shifts: Object.keys(d.adj).length, exact: this._synced(),
       fixes: Object.values(d.lineFix).reduce((a, x) => a + Object.keys(x).length, 0) + Object.keys(d.words).length };
   }
 }
