@@ -137,6 +137,7 @@ input[type=text],select,textarea{width:100%;background:var(--s1);color:#fff;bord
 .boot #bar>*,.boot #stage,.boot #rem{opacity:0;transition:none}.intro .boot #stage,.intro .boot #rem{transform:translateY(10px)}.intro #brand.wait{visibility:hidden}
 .quick #bar>*,.quick #stage,.quick #rem{transition:opacity .12s ease-out;transition-delay:0s}.still #bar>*,.still #stage,.still #rem{transition:opacity .12s ease-out;transition-delay:0s}
 
+#wg{width:min(220px,100%);height:3px;margin-top:10px}#wg i{transition-duration:.9s}body.fold #wg{margin-top:6px}
 /* 가사 접기 단추 */
 #fold{margin-left:auto;align-self:flex-start;flex:none;display:flex;align-items:center;gap:9px;height:32px;padding:0 13px;font-size:13px}#fold i{width:7px;height:7px;border-right:1.5px solid;border-bottom:1.5px solid;transform:translateY(2px) rotate(225deg);transition:transform .5s var(--sp)}body.fold #fold i{transform:translateY(-2px) rotate(45deg)}
 /* 접은 창: 한 칸으로 쌓는다. 높이는 내용에 맞춰 창이 따라온다 */

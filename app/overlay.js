@@ -1,4 +1,5 @@
-const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0, deck = null, hold = 0, holdT = 0;
+const $ = (i) => document.getElementById(i); let cfg = { rows: 3, orig: true, keys: {}, theme: 'anime', size: 40 }, v = {}, art = {}, out = null, size = null, lastLy = '', lastTop = '', moving = false, grab = null, at = 0, deck = null, hold = 0, holdT = 0, swap = 0, swapT = 0;
+const HOW = { where: ['노래에 맞추는 중', '노래에 맞추는 중'], ear: ['노랫소리에 맞추는 중', '노래를 따라가고 있어요'], write: ['들으면서 가사를 만드는 중', '들으면서 가사를 만드는 중'] };
 const SAMPLE = { i: 'm', prev: { ko: '이 줄은 지나간 가사' }, cur: { ko: '지금 부르는 줄이 여기에 나와요', orig: '今うたう歌詞', dur: 4 }, next: { ko: '다음에 부를 가사' } };
 const keyName = (k) => (k || '').replace('Control', 'Ctrl').replace('Right', '→').replace('Left', '←').replace('Up', '↑').replace('Down', '↓');
 function info(box, s, q) {
@@ -10,7 +11,16 @@ function layout() {
   const W = innerWidth, H = innerHeight, x = (cfg.x ?? 50) / 100, y = (cfg.y ?? 50) / 100, b = $('ly'), t = $('top'), P = 14; document.body.classList.toggle('al-l', x < 0.3); document.body.classList.toggle('al-r', x > 0.7);
   const bw = b.offsetWidth, bh = b.offsetHeight, top = P + Math.max(0, H - bh - 2 * P) * y; b.style.left = P + Math.max(0, W - bw - 2 * P) * x + 'px'; b.style.top = top + 'px';
   const th = t.offsetHeight, tw = t.offsetWidth, line = bh || cfg.size * 3, base = bh ? top : P + Math.max(0, H - line - 2 * P) * y; t.style.left = P + Math.max(0, W - tw - 2 * P) * x + 'px'; t.style.top = (base - th - 12 >= 0 ? base - th - 12 : Math.min(H - th - 4, base + line + 12)) + 'px';
+  const w = $('wait'); if (w.className) { w.style.left = P + Math.max(0, W - w.offsetWidth - 2 * P) * x + 'px'; w.style.top = P + Math.max(0, H - w.offsetHeight - 2 * P) * y + 'px'; }
   if (moving) { const d = $('done'), dh = d.offsetHeight; d.style.left = Math.max(P, Math.min(W - d.offsetWidth - P, b.offsetLeft + bw / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = (top - dh - 18 >= 4 ? top - dh - 18 : top + bh + 18) + 'px'; }
+}
+/* 싱크를 맞추는 동안의 알약. 맞으면 게이지가 끝까지 차고 사라진 다음 가사가 나온다 */
+function waiting() {
+  const W = $('wait'), F = !moving && !v.ask && !v.lost && v.finding, st = W.className; if (F) {
+    clearTimeout(swapT); swap = 0; if (st !== 'on') W.className = 'on'; $('wn').textContent = v.song?.main || ''; $('wh').textContent = HOW[F.how][F.long ? 1 : 0]; W.style.setProperty('--p', Math.max(0.06, F.p)); W.style.setProperty('--ws', cfg.size);
+    const im = W.querySelector('img'), a = v.song?.art && art.url === v.song.art && art.data; if (a) { if (im.src !== a) im.src = a; } else im.removeAttribute('src'); return;
+  }
+  if (st !== 'on') return; const ok = !!v.lines || !!(v.song && !v.ask); W.className = ok ? 'done' : 'bye'; const ms = calm.matches ? 0 : ok ? 440 : 220; swap = ok ? performance.now() + ms : 0; clearTimeout(swapT); swapT = setTimeout(() => { swap = 0; W.className = ''; lastLy = ''; draw(); }, ms);
 }
 function draw() { /* 폭이 달라지면 줄이 넘어가는 움직임에 맞춰 스르르 늘고 준다. 도중에 다시 그려도(글꼴·커버 도착) 이어진다 */
   const b = $('ly'), id = b.at, was = b.firstChild && id ? b.getBoundingClientRect() : null, T = performance.now(); size?.a.cancel(); paint(); layout(); if (!b.firstChild || !b.at || calm.matches) return void (size = null);
@@ -32,7 +42,7 @@ function paint() {
     c.className = 'pop' + (showCard ? ' on' : ''); if (showCard) info(c, v.song);
     n.className = 'pop' + (v.note && !v.ask && !hold ? ' on' : ''); n.textContent = v.note || '';
   }
-  document.body.classList.toggle('paused', !!v.paused); if (hold) return; // 고른 카드가 물러난 다음에 가사를 띄운다
+  document.body.classList.toggle('paused', !!v.paused); waiting(); if (hold || swap) return; // 고른 카드가 물러난 다음에 가사를 띄운다
   const L = moving ? v.lines || SAMPLE : P ? null : v.lines, lk = JSON.stringify([L && { ...L, el: 0, pel: 0, count: L.count > 3 ? 9 : L.count }, { ...cfg, x: 0, y: 0 }, art.url, !!v.paused, v.jump, v.wide, v.dual, moving]); if (lk === lastLy) return; lastLy = lk;
   const box = $('ly'); if (!L) { if (!box.firstChild || out) return; // 노래가 끝나면 스르르 사라진다
     const gone = () => { out?.cancel(); out = null; box.replaceChildren(); box.at = box.step = null; }; if (calm.matches) return gone();

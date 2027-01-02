@@ -38,3 +38,12 @@ test('정밀 싱크를 켰는데도 끝내 못 맞추는 커버는 충분히 들
 test('음악 인식 서버가 계속 안 되면 노랫소리로 맞춘다', async () => {
   const { first, wrong } = await see({ title: MV, lines: B, t0: 20, to: 165, hear: () => ({ status: 'error', code: 503 }) }); assert.deepEqual(wrong, []); assert.ok(first && first < 110, String(first));
 });
+test('위치를 찾는 동안에는 진행 표시가 나오고, 찾으면 가사로 바뀐다', async () => {
+  const p = []; let gap = 0, both = 0; await see({ title: LIVE, t0: 20, to: 90, tick: (e) => { const v = e.view(); if (v.finding) p.push(v.finding.p); if (v.finding && v.lines) both++; if (e.seg && !v.finding && !v.lines && !e._placed()) gap++; } });
+  assert.ok(p.length > 100); assert.equal(both, 0); assert.equal(gap, 0); assert.ok(p.every((x, i) => !i || x >= p[i - 1]), '게이지가 뒤로 가지 않는다'); assert.ok(Math.max(...p) <= 0.92 && Math.max(...p) > 0.4);
+});
+test('잘 맞은 곡은 계속 받아쓰지 않는다: 음원은 그만 듣고, 커버는 가끔만 확인한다', async () => {
+  const count = async (o) => { let n = 0; const r = await see({ ...o, tick: (e) => { if (!e.cnt) { e.cnt = 1; const f = e.asr.run; e.asr.run = (...a) => { n++; return f(...a); }; } } }); return { ...r, n }; };
+  const a = await count({ title: MV, lines: B, t0: 10, duration: 175, to: 172, hear: (t) => hit({ offset: t - 6 }) }); assert.ok(a.n <= 3, '음원 ' + a.n); assert.deepEqual(a.wrong, []);
+  const b = await count({ title: LIVE, t0: 20, duration: 190, to: 186 }); assert.ok(b.n <= 9, '커버 ' + b.n); assert.deepEqual(b.wrong, []);
+});

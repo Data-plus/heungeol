@@ -1,7 +1,7 @@
 {
   "name": "heungeol",
   "productName": "흥얼",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "유튜브에서 나오는 노래의 가사(일본어는 한글 독음)를 게임 화면 위에 띄우는 오버레이",
   "main": "app/main.js",
   "private": true,
@@ -60,5 +60,5 @@
     "type": "git",
     "url": "git+https://github.com/Data-plus/heungeol.git"
   },
-  "notes": "카드와 가사가 겹치던 문제를 고쳤습니다. 카드를 고르기 전에는 가사가 시작되지 않고, 소리로 찾은 곡은 카드에 표시됩니다. 공식 라이브 영상의 곡을 더 잘 찾습니다."
+  "notes": "싱크를 맞추는 동안 진행 상황을 작게 보여 줍니다. 게임과 같이 쓸 때 CPU와 메모리를 훨씬 적게 씁니다."
 }

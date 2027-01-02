@@ -6,7 +6,7 @@ class Asr extends EventEmitter {
   start() {
     if (this.p) return; this.state = this.downloaded ? 'loading' : 'downloading';
     this.p = utilityProcess.fork(path.join(__dirname, 'asr-worker.js'), [], { serviceName: 'heungeol-asr' });
-    try { const os = require('os'); this.p.on('spawn', () => { try { os.setPriority(this.p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {} }); } catch {}
+    try { const os = require('os'); this.p.on('spawn', () => { try { os.setPriority(this.p.pid, os.constants.priority.PRIORITY_LOW); } catch {} }); } catch {}
     this.p.on('message', (m) => {
       if (m.type === 'progress') { this.pct = Math.min(99, Math.round((m.loaded / TOTAL) * 100)); this.emit('change'); }
       if (m.type === 'ready') { this.state = 'ready'; fs.writeFileSync(path.join(this.dir, '.ok'), ''); this.emit('change'); }
@@ -18,7 +18,7 @@ class Asr extends EventEmitter {
   get busy() { return this.wait.size >= 2; }
   run(pcm, lang) {
     if (this.state === 'error') { if (Date.now() < this.retryAt) return Promise.resolve(null); this.state = 'downloading'; }
-    this.start(); const id = ++this.n; clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.wait.size) this.stop(); }, 240000); // 안 쓰면 메모리에서 내린다
+    this.start(); const id = ++this.n; clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.wait.size) this.stop(); }, 45000); // 안 쓰면 메모리에서 내린다
     return new Promise((ok) => { this.wait.set(id, ok); this.p.postMessage({ type: 'run', id, dir: this.dir, pcm: new Uint8Array(pcm), lang }); });
   }
   stop() { this.p?.kill(); }

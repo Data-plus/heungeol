@@ -117,7 +117,7 @@ class Engine extends EventEmitter {
   _lines(lrc) {
     const r = this.seg.raw, D = this.store.data, id = r.lyricId; this.seg.lrc = lrc;
     if (id && !noDb(id) && lrc && !D.customLrc[id]) D.lrc[id] = lrc; // 다음엔 바로 뜨도록 보관
-    const ls = parseLrc(lrc).map((l) => ({ ...l, kana: l.text ? this.reader.kana(l.text) : '' })); const f = refine(ls, this._heard(r), this._dur(r), !!r.ear, r.pin ? -this.adj() : null), on = (_, i) => !f.lines[i].skip; this._show(ls.filter(on), { ...f, lines: f.lines.filter(on) });
+    const ls = parseLrc(lrc).map((l) => ({ ...l, kana: l.text ? this.reader.kana(l.text) : '' })); const f = refine(ls, this._heard(r), this._dur(r), !!r.ear, r.pin ? -this.adj() : null), D0 = f.lines.map((y, i) => (y.ok ? y.t - ls[i].t : null)).filter((y) => y != null).sort((a, b) => a - b), md = D0[D0.length >> 1]; this.seg.fitq = { n: D0.length, mad: D0.length ? D0.map((y) => Math.abs(y - md)).sort((a, b) => a - b)[Math.floor(D0.length * 0.7)] : 9 }; /* 소리로 확인한 줄 수와 그 줄들의 들쭉날쭉한 정도 */ const on = (_, i) => !f.lines[i].skip; this._show(ls.filter(on), { ...f, lines: f.lines.filter(on) });
   }
   _show(ls, f) {
     const fix = this.store.data.lineFix[this.seg.raw.lyricId] || {}, ja = ls.some((l) => isJapanese(l.text)) || ls.some((l) => /[\u3400-\u9fff]/.test(l.text));
@@ -140,9 +140,14 @@ class Engine extends EventEmitter {
   }
   get autoOn() { return !!this.asr && this.settings.precise !== false && (this.settings.precise === true || this.asr.downloaded); }
   _spanned(r, t) { return (this.store.data.heard[this._hk(r)]?.s || []).some(([a, b]) => t >= a - 1 && t < b - 4); }
+  /** 이미 잘 맞은 곡은 계속 받아쓰지 않는다(게임할 때 CPU를 아낀다). 음원은 그만 듣고, 구성이 바뀔 수 있는 커버·라이브는 가끔 확인만 한다 */
+  _fine(r, x) {
+    const q = this.seg.fitq; if (noDb(r.lyricId) || !q || q.n < 6 || q.mad > 0.22) return false; const S = this.store.data.heard[this._hk(r)]?.s || []; if (S.reduce((a, y) => a + y[1] - y[0], 0) < 35) return false;
+    if (!r.ear) return true; if (this.buf?.raw === r && this.buf.part && Math.abs(x - this.buf.x1) < 3) return false; /* 모으던 소리는 마저 모은다 */ const last = Math.max(-1e9, ...S.filter((y) => y[0] <= x).map((y) => y[1])); return x - last < 20;
+  }
   _wantAsr() {
     const r = this.seg?.raw; if (!r || !this.autoOn || !(r.ear || (r.source === 'audio' && r.verified)) || r.noFit || this.seg.deaf || this.asr.busy || (this.st.rate || 1) !== 1) return false;
-    const x = this.pos() - r.offset; if (x < 0 || x > this._dur(r) - 4 || this.store.data.customLrc[r.lyricId] || this._spanned(r, x)) return false;
+    const x = this.pos() - r.offset; if (x < 0 || x > this._dur(r) - 4 || this.store.data.customLrc[r.lyricId] || this._spanned(r, x) || this._fine(r, x)) return false;
     return noDb(r.lyricId) || (r.ear && !this.seg.exact) || this._sings(x, x + LONG_SEC);
   }
   _sings(a, b) { return !!this.seg?.lines?.some((l, i, L) => l.orig && l.t < b && (L[i + 1]?.t ?? l.t + 6) > a); }
@@ -150,7 +155,7 @@ class Engine extends EventEmitter {
     const x1 = x0 + pcm.length / P, free = noDb(raw.lyricId), quick = free || (raw.ear && !this.seg.exact); let b = this.buf;
     if (b?.raw === raw && x0 - b.x1 > -0.2 && x0 - b.x1 < 3) b = { raw, pcm: Buffer.concat([b.pcm, Buffer.alloc(Math.max(0, Math.round((x0 - b.x1) * 16000)) * 2), pcm]), x0: b.x0, x1 }; else b = { raw, pcm, x0, x1 };
     // 가사가 있는 곡은 20초씩 모아서 한 번에(계산 절반), 없는 곡은 10초마다 바로
-    if (!quick && x1 - b.x0 < 19 && x1 < this._dur(raw) - 12 && this._sings(x1, x1 + LONG_SEC)) { this.buf = b; return; }
+    if (!quick && x1 - b.x0 < 19 && x1 < this._dur(raw) - 12 && this._sings(x1, x1 + LONG_SEC)) { b.part = true; this.buf = b; return; }
     const cut = Math.max(0, b.pcm.length - (free ? 10 : quick ? 2 : 5) * P) & ~1; this.buf = { raw, pcm: Buffer.from(b.pcm.subarray(cut)), x0: b.x0 + cut / P, x1 };
     const L = this.seg.lines || [], t = raw.title + raw.artist, lang = /[가-힣]/.test(t) && !L.some((l) => isJapanese(l.orig)) ? 'korean' : L.length && !L.some((l) => isJapanese(l.orig)) ? (L.some((l) => /[가-힣]/.test(l.orig)) ? 'korean' : 'english') : 'japanese';
     const tidy = (l, sec) => { l = l.filter((y) => y.a < sec && y.text.trim() && y.text.length < 60 && !/視聴|字幕|ご覧|チャンネル登録|시청|구독|자막|감사합니다/.test(y.text) && y.b > y.a); return lang === 'korean' && l.length >= 4 && new Set(l.map((y) => y.text.trim())).size < l.length * 0.45 ? [] : l; }, size = (l) => l.reduce((a, y) => a + y.text.trim().length, 0);
@@ -230,7 +235,7 @@ class Engine extends EventEmitter {
     if (playing && !stale) {
       const t = this.pos(); const r = this.seg?.raw; if (!r && !this.ask) { this.spent += dt; this._late(); }
       if (r) {
-        r.seen = t;
+        r.seen = t; if (this._finding()) this.seg.waited = (this.seg.waited || 0) + dt;
         if (t >= r.to) {
           if (!this._useLearned() || this.seg?.raw === r) {
             const end = r.offset + Math.max(r.ear ? r.edur : 0, (r.ldur || 240) - Math.min(0, this.adj()));
@@ -384,7 +389,7 @@ class Engine extends EventEmitter {
   // 커버·라이브: 음원이 아니라 곡 인식으로는 위치를 알 수 없다 → 이 영상의 노랫소리를 받아써서 가사와 맞춘다
   _byEar(r) {
     const m = this.vid.medley, next = this.vid.chapters.find((c) => c.start > r.offset + 5)?.start ?? this.vid.duration ?? 1e9;
-    r.ear = 'vid-' + this.vid.id + (m ? '@' + Math.round(r.offset) : ''); r.edur = m ? Math.min(next - r.offset, (r.ldur || 240) * 1.15 + 30) : this.vid.duration || r.ldur || 240; r.verified = 2; this.store.save(); this.buf = null; this._say('음원이 아닌 영상이라 노랫소리를 들으면서 싱크를 맞출게요', 6000); if (noDb(r.lyricId)) this._build(); if (!r.art) this._art(r).catch(() => {});
+    r.ear = 'vid-' + this.vid.id + (m ? '@' + Math.round(r.offset) : ''); r.edur = m ? Math.min(next - r.offset, (r.ldur || 240) * 1.15 + 30) : this.vid.duration || r.ldur || 240; r.verified = 2; this.store.save(); this.buf = null; if (noDb(r.lyricId)) this._build(); if (!r.art) this._art(r).catch(() => {});
   }
   // 음악 인식을 거치지 않은 곡은 앨범 그림이 없다 → 원곡의 그림을 찾아 쓴다
   async _art(r) { const u = await this.artOf(r); if (u) { r.art = u; this.last = ''; this.store.save(); } }
@@ -501,6 +506,11 @@ class Engine extends EventEmitter {
       r.adj = v; if (l) r.pin = { o: l.orig, i: L.indexOf(l), at: Math.round((r.offset + l.t - v) * 100) / 100, hit: this._firm(r), ok: !!l.ok }; this._share(r); }
     this.store.save(); this.last = ''; this._say(v ? `이 곡 ${Math.abs(v).toFixed(1)}초 ${v > 0 ? '빠르게' : '느리게'}` : '이 곡 싱크 기본값', 1500);
   }
+  /** 곡은 찾았는데 아직 가사를 못 띄우는 동안 보여 줄 것: how = where(위치 확인) ear(노랫소리에 맞추기) write(가사 시각 만들기), p = 게이지. 끝이 언제인지는 모르니 들은 만큼 차되 다 차지는 않는다 */
+  _finding() {
+    const s = this.seg, r = s?.raw; if (!r) return null; const write = noDb(r.lyricId) && !s.lines?.length && !this.store.data.customLrc[r.lyricId] && (this.autoOn || !!this.store.data.plain[r.lyricId]); if (this._placed(r) && !write) return null;
+    const how = write ? 'write' : r.ear ? 'ear' : 'where', w = s.waited || 0; s.gauge = Math.max(s.gauge || 0, Math.min(0.92, 1 - Math.exp(-w / (how === 'where' ? 7 : 20)))); return { how, p: Math.round(s.gauge * 50) / 50, long: w > 24 };
+  }
   /** 지금 노래의 몇 초 지점인지 확인했는지. 제목만 보고 찾은 곡은 전주나 멘트 길이를 모르니, 소리로 확인하거나 사람이 맞추기 전에는 가사를 흘리지 않는다 */
   _placed(r = this.seg?.raw) {
     if (!r) return false; if (r.source !== 'title' || r.pin || r.adj != null || r.sure || r.deaf || noDb(r.lyricId) || this.store.data.customLrc[r.lyricId]) return true;
@@ -571,7 +581,7 @@ class Engine extends EventEmitter {
     const s = this.st; v.paused = !!(s?.paused || s?.ad);
     const q = this.seg?.raw; if (q) { v.song = { main: q.nm?.main || q.title, sub: q.nm?.sub || '', artist: q.nm?.artist || q.artist, art: q.art || null }; v.card = this.now() - this.seg.at < 7000; }
     const L = this.seg?.lines;
-    if (q && !this._placed(q)) { if (!s?.ad && !s?.paused) v.finding = true; } else if (L?.length && !s.ad) {
+    const F = this._finding(); if (F) { if (!s?.ad) v.finding = F; v.card = false; } if (q && !this._placed(q)) {} else if (L?.length && !s.ad) {
       const x = this.pos() - this.seg.raw.offset + this.adj(), now = x + this.settings.lead; // x: 노래의 지금 위치
       let i = L.findLastIndex((l) => l.t <= now); const next = (k) => { while (L[k] && !L[k].orig) k++; return k; };
       const dur = (k) => { const l = L[k], nt = L[next(k + 1)]?.t ?? l.t + 9; return Math.round(Math.max(0.4, l.end ? Math.min(l.end - l.t, nt - l.t + 0.2) : Math.min(nt - l.t - 0.1, l.n * this.seg.pace + 0.25)) * 100) / 100; };
@@ -590,7 +600,7 @@ class Engine extends EventEmitter {
   _emit() { const v = this.view(), k = JSON.stringify(v); if (k !== this.last) { this.last = k; if (v.lines?.cur) { const L = this.seg.lines, x = this.pos() - this.seg.raw.offset + this.adj(); let p = v.lines.i - 1; while (L[p] && !L[p].orig) p--; v.lines.el = x - L[v.lines.i].t; v.lines.pel = L[p] ? x - L[p].t : 0; v.lines.rate = this.st.rate || 1; } this.emit('view', v); } }
   detail() {
     const r = this.seg?.raw;
-    return { video: this.vid && { title: this.vid.title, channel: this.vid.channel, medley: this.vid.medley, chapters: this.vid.chapters.length, list: this.vid.chapters.slice(0, 300).map((c) => ({ start: c.start, title: c.title || '' })), ci: this.vid.chapters.findLastIndex((c) => c.start <= this.pos() + 0.5), paused: !!(this.st?.paused || this.st?.ad), listening: !!this.view().listening, finding: !!this.seg && !this._placed() },
+    return { video: this.vid && { title: this.vid.title, channel: this.vid.channel, medley: this.vid.medley, chapters: this.vid.chapters.length, list: this.vid.chapters.slice(0, 300).map((c) => ({ start: c.start, title: c.title || '' })), ci: this.vid.chapters.findLastIndex((c) => c.start <= this.pos() + 0.5), paused: !!(this.st?.paused || this.st?.ad), listening: !!this.view().listening, finding: this._finding() },
       song: r && { title: r.title, artist: r.artist, nm: r.nm, art: r.art, auto: noDb(r.lyricId) ? { text: !!this.store.data.plain[r.lyricId], fit: this.seg.fit || 0, heard: (this.store.data.heard[this._hk(r)]?.s || []).reduce((a, x) => a + x[1] - x[0], 0) / (r.adur || r.ldur || 240), custom: !!this.store.data.customLrc[r.lyricId] } : null, exact: this.seg.exact || 0, sung: this.seg.sung || 0, source: r.source, verified: r.verified, offset: r.offset, adj: this.adj(), lead: this.settings.lead, lyricId: r.lyricId },
       ask: this.view().ask, lost: this.lost && !this.seg && !this.ask ? { q: this.lost.q, soft: this.lost.soft } : null, lines: this.seg?.lines || [], cur: this.view().lines?.i ?? -1,
       cands: (this.cands || []).slice(0, 8).map(({ id, title, artist, album, duration }) => ({ id, title, artist, album, duration })), stats: this.store.stats() };

@@ -1,13 +1,20 @@
 // 별도 프로세스: 노래 소리를 받아써서 [시각, 글자]를 돌려준다 (이 PC 안에서만 처리)
-const port = process.parentPort; const MODEL = 'onnx-community/whisper-small_timestamped'; let pipe = null, loading = null, lang = 'japanese';
+const port = process.parentPort; const MODEL = 'onnx-community/whisper-small_timestamped'; let pipe = null, loading = null, lang = 'japanese', make = null;
+/* 게임과 같이 켜 두는 프로그램이라 가볍게 돈다: 코어 두 개만 쓰고, 계산 사이에 헛돌지 않고, 메모리를 미리 크게 잡아 두지 않는다 */
+const LIGHT = { intraOpNumThreads: 2, interOpNumThreads: 1, enableCpuMemArena: false, extra: { session: { disable_prepacking: '1', intra_op: { allow_spinning: '0' }, inter_op: { allow_spinning: '0' } } } };
+let gc = () => {}; try { require('v8').setFlagsFromString('--expose-gc'); gc = require('vm').runInNewContext('gc'); } catch {}
 async function load(dir) {
-  const { pipeline, env } = await import('@huggingface/transformers');
+  const { pipeline, env, LogitsProcessor, LogitsProcessorList } = await import('@huggingface/transformers');
   env.cacheDir = dir; env.allowLocalModels = false;
   const files = {}; let last = 0;
   const progress_callback = (p) => { if (p.status !== 'progress' || !p.total) return; files[p.file] = [p.loaded, p.total]; if (Date.now() - last < 400) return; last = Date.now(); const v = Object.values(files); port.postMessage({ type: 'progress', loaded: v.reduce((a, b) => a + b[0], 0) }); };
-  pipe = await pipeline('automatic-speech-recognition', MODEL, { dtype: 'q8', device: 'cpu', progress_callback, session_options: { intraOpNumThreads: 4, interOpNumThreads: 1 } });
+  pipe = await pipeline('automatic-speech-recognition', MODEL, { dtype: 'q8', device: 'cpu', progress_callback, session_options: LIGHT });
   // 이 라이브러리는 낱말 시각을 만들 때 언어를 넘기지 않아 일본어가 한 덩어리로 뭉친다 → 지금 언어를 직접 넘긴다
   const t = pipe.tokenizer, split = t.combineTokensIntoWords.bind(t); t.combineTokensIntoWords = (a, l, ...r) => split(a, l ?? lang, ...r);
+  const end = pipe.model.generation_config.eos_token_id, eos = Number(Array.isArray(end) ? end[0] : end);
+  // 간주처럼 부르는 말이 없으면 같은 말을 끝없이 지어낼 때가 있다. 같은 토막이 다섯 번 넘게 이어지면 거기서 끝낸다
+  class Stop extends LogitsProcessor { _call(ids, logits) { ids.forEach((a, b) => { const n = a.length; for (let k = 1; k <= 10; k++) { const need = Math.max(5 * k, 20); let m = 0; while (m < need && n - 1 - m - k >= 0 && a[n - 1 - m] === a[n - 1 - m - k]) m++; if (m < need) continue; const d = logits[b].data; d.fill(-Infinity); d[eos] = 0; break; } }); return logits; } }
+  make = () => { const l = new LogitsProcessorList(); l.push(new Stop()); return l; };
   port.postMessage({ type: 'ready' });
 }
 port.on('message', async ({ data: m }) => {
@@ -15,7 +22,8 @@ port.on('message', async ({ data: m }) => {
     loading ??= load(m.dir).catch((e) => { loading = null; throw e; }); await loading;
     if (m.type !== 'run') return;
     const b = Buffer.from(m.pcm), f = new Float32Array(b.length >> 1); for (let i = 0; i < f.length; i++) f[i] = b.readInt16LE(i * 2) / 32768;
-    lang = m.lang; const r = await pipe(f, { language: m.lang, task: 'transcribe', return_timestamps: 'word' });
-    port.postMessage({ type: 'done', id: m.id, chunks: (r.chunks || []).map((c) => ({ a: c.timestamp[0], b: c.timestamp[1] ?? c.timestamp[0] + 1.5, text: c.text })) });
+    // max_new_tokens를 주지 않으면 라이브러리가 소리를 30초로 늘려 뒤쪽 빈 소리까지 몇 번씩 다시 받아쓴다
+    lang = m.lang; const r = await pipe(f, { language: m.lang, task: 'transcribe', return_timestamps: 'word', max_new_tokens: Math.min(440, 24 + Math.ceil((f.length / 16000) * 11)), logits_processor: make() });
+    port.postMessage({ type: 'done', id: m.id, chunks: (r.chunks || []).map((c) => ({ a: c.timestamp[0], b: c.timestamp[1] ?? c.timestamp[0] + 1.5, text: c.text })) }); setTimeout(gc, 50);
   } catch (e) { port.postMessage({ type: 'fail', id: m.id, error: String(e?.message || e) }); }
 });

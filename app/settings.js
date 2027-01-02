@@ -35,8 +35,9 @@ function setup() {
 }
 function head() {
   const s = d.song, n = s?.nm, v = d.video, L = v?.list?.length || 0; $('ear').hidden = !(v && ((v.listening && !s) || v.finding)); $('cov').hidden = !(s || d.ask);
-  $('statet').textContent = !v ? '' : v.finding && !v.paused ? '몇 초 지점인지 듣고 있어요' : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
+  $('statet').textContent = !v ? '' : v.finding && !v.paused ? ({ where: '노래에 맞추는 중', ear: '노랫소리에 맞추는 중', write: '들으면서 가사를 만드는 중' })[v.finding.how] : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
   $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
+  { const F = v?.finding, g = $('wg'); g.hidden = !F; if (F) g.style.setProperty('--v', Math.max(0.05, F.p)); }
   ask();
 }
 /* 묻는 상자: 이 노래 맞나요 / 이 중에 있나요(세 곡) / 제목을 적어 주세요 */
