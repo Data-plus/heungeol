@@ -35,8 +35,9 @@ function setup() {
 }
 function head() {
   const s = d.song, n = s?.nm, v = d.video, L = v?.list?.length || 0; $('ear').hidden = !(v && ((v.listening && !s) || v.finding)); $('cov').hidden = !(s || d.ask);
-  $('statet').textContent = !v ? '' : v.finding && !v.paused ? ({ where: '노래에 맞추는 중', ear: '노랫소리에 맞추는 중', write: '들으면서 가사를 만드는 중' })[v.finding.how] : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
-  $('not').hidden = !s || !!d.ask; { const b = $('back'), u = d.undo; b.hidden = !u; if (u) { b.title = `방금 나오던 ‘${u}’ 가사로 되돌리기`; b.setAttribute('aria-label', b.title); } } $('ttl').textContent = n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
+  { const b = $('rest'), p = !!d.off; document.body.classList.toggle('off', p); b.setAttribute('aria-pressed', String(p)); $('restt').textContent = p ? '다시 시작' : '일시정지'; const k = d.cfg.keys.pause && !d.badKeys.includes('pause') ? ` (${keyName(d.cfg.keys.pause)})` : ''; b.title = (p ? '다시 듣고 가사를 띄웁니다' : '흥얼만 멈춥니다. 유튜브는 그대로 나옵니다') + k; b.setAttribute('aria-label', p ? '다시 시작' : '일시정지'); }
+  $('statet').textContent = d.off ? '일시정지' : !v ? '' : v.finding && !v.paused ? ({ where: '노래에 맞추는 중', ear: '노랫소리에 맞추는 중', write: '들으면서 가사를 만드는 중' })[v.finding.how] : v.medley ? (s && L > 1 && v.ci >= 0 ? `여러 곡 모음 영상 ${v.ci + 1}/${L}` : '여러 곡 모음 영상') : '한 곡 영상';
+  $('not').hidden = !s || !!d.ask; { const b = $('back'), u = d.undo; b.hidden = !u; if (u) { b.title = `방금 나오던 ‘${u}’ 가사로 되돌리기`; b.setAttribute('aria-label', b.title); } } $('ttl').textContent = d.off ? '쉬고 있어요' : n?.main || s?.title || (v ? (d.ask ? '어떤 노래인지 확인하고 있어요' : d.lost && !d.lost.soft ? '어떤 노래일까요?' : v.paused ? '영상이 멈춰 있어요' : '노래를 듣고 있어요') : '유튜브에서 노래를 틀어 보세요'); $('sub').textContent = d.off ? '듣지도 찾지도 않습니다' : n?.sub || (!s && v ? v.title : ''); $('art').textContent = n?.artist || s?.artist || (!s && v ? v.channel || '' : '');
   { const F = v?.finding, g = $('wg'); g.hidden = !F; if (F) g.style.setProperty('--v', Math.max(0.05, F.p)); }
   ask();
 }
@@ -95,7 +96,7 @@ const PV = { i: 'p', prev: { ko: '호시가 미치오 테라시테루' }, cur: {
 function idle() {
   const v = d.video, box = $('idle'), show = !d.song && !/guide|fold/.test(document.body.className); box.hidden = !show; if (!show) { pvKey = ''; return; }
   const ch = v && v.list.filter((c) => c.title).length >= 2 ? v.list : null; $('chw').hidden = !ch; $('pvw').hidden = !!ch;
-  $('say').textContent = d.ask || d.lost ? '' : d.note || (!v ? '노래가 나오면 가사가 이 창과 게임 화면에 같이 나옵니다.' : v.paused ? '다시 재생하면 이어서 듣습니다.' : v.medley || ch ? '노래가 시작되면 10초쯤 듣고 찾습니다. 이야기하는 동안에는 가사 없이 기다립니다.' : '10초쯤 듣고 찾습니다. 처음 듣는 노래는 조금 더 걸릴 수 있어요.');
+  $('say').textContent = d.ask || d.lost ? '' : d.off ? '다른 영상을 편하게 보세요. 다시 시작을 누르면 그때 나오고 있는 영상부터 듣습니다.' : d.note || (!v ? '노래가 나오면 가사가 이 창과 게임 화면에 같이 나옵니다.' : v.paused ? '다시 재생하면 이어서 듣습니다.' : v.medley || ch ? '노래가 시작되면 10초쯤 듣고 찾습니다. 이야기하는 동안에는 가사 없이 기다립니다.' : '10초쯤 듣고 찾습니다. 처음 듣는 노래는 조금 더 걸릴 수 있어요.');
   tips(); if (ch) { pvKey = ''; return chapters(ch, v.ci); }
   const c = d.cfg, S = $('pvs'), W = S.clientWidth, H = S.clientHeight, ps = Math.round(Math.max(16, Math.min(c.size, W / 17, (H - 36) / (1.55 + 0.86 * (c.rows - 1) + (c.orig ? 0.62 : 0)))));
   const k = JSON.stringify([c.theme, c.rows, ps, c.orig, c.bg, c.sweep, c.fx, c.opacity, c.color, c.autoColor, artUrl, W, H]); if (k === pvKey) return; pvKey = k;
@@ -103,7 +104,7 @@ function idle() {
   $('pvc').textContent = ps < c.size ? `미리보기라서 줄여 보여줍니다. 게임 화면에서는 ${c.size}px 크기로 나옵니다.` : '게임 화면 위에 이렇게 나옵니다.';
 }
 function tips() { /* 게임 중에 쓸 만한 단축키 몇 개 */
-  const K = d.cfg.keys, bad = d.badKeys, rows = [['toggle', '가사 숨기기'], ['faster', '가사 빠르게'], ['slower', '가사 느리게'], ['relisten', '다시 인식']].filter(([k]) => K[k] && !bad.includes(k)), k = JSON.stringify(rows.map(([x]) => K[x])), box = $('tips'); box.hidden = !rows.length; if (box.dataset.k === k) return; box.dataset.k = k;
+  const K = d.cfg.keys, bad = d.badKeys, rows = [['pause', d.off ? '다시 시작' : '일시정지'], ['toggle', '가사 숨기기'], ['faster', '가사 빠르게'], ['slower', '가사 느리게'], ['relisten', '다시 인식']].filter(([k]) => K[k] && !bad.includes(k)), k = JSON.stringify(rows.map(([x, n]) => [K[x], n])), box = $('tips'); box.hidden = !rows.length; if (box.dataset.k === k) return; box.dataset.k = k;
   box.replaceChildren(...rows.map(([x, n]) => { const li = mk('li'); li.append(mk('kbd', '', keyName(K[x])), mk('span', '', n)); return li; }));
 }
 function chapters(ch, ci) {
@@ -212,7 +213,7 @@ let blurAt = 0;
 function live() { document.body.classList.toggle('live', !document.hidden && (document.hasFocus() || Date.now() - blurAt < 12000)); }
 addEventListener('blur', () => { blurAt = Date.now(); setTimeout(live, 12100); }); addEventListener('focus', live); document.addEventListener('visibilitychange', live);
 
-function render() { setup(); shapes(); head(); lines(); controls(); song(); idle(); bar(); edges(); fit(); flight?.aim(); }
+function render() { const g = document.body.classList.contains('guide'); setup(); if (g && !document.body.classList.contains('guide')) { ink(); ring(); } /* 안내가 걷히면 숨어 있던 설정의 밑줄과 테두리를 제자리에 놓는다 */ shapes(); head(); lines(); controls(); song(); idle(); bar(); edges(); fit(); flight?.aim(); }
 async function tick() {
   if (held) return; const r = await call('detail'); if (!r || held) return; const j = JSON.stringify(r); if (j === lastJ) return; lastJ = j; d = r; shut ??= d.cfg.shut ?? kept('shut') !== '0'; render();
   if (!booted) { booted = true; first(); }
@@ -242,7 +243,7 @@ document.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => set({ [
 document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; set({ [b.parentElement.dataset.k]: v }); }));
 document.querySelectorAll('[data-r]').forEach((i) => (i.oninput = () => { i.nextElementSibling.textContent = unit(i); fillOf(i); call('set', { [i.dataset.r]: +i.value }); }));
 $('dsp').onchange = (e) => set({ display: +e.target.value }); document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => call('nudge', +b.dataset.n).then(refresh))); $('zero').onclick = () => call('setAdj', 0).then(refresh); $('all').onclick = () => call('adjAll').then(refresh);
-$('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set({ x: 50, y: 50 }); $('hid').onclick = () => act('toggle'); $('new').onclick = () => { open('etc'); panel().scrollTop = 0; edges(); $('up').focus({ preventScroll: true }); };
+$('mv').onclick = () => call('move').then(refresh); $('mid').onclick = () => set({ x: 50, y: 50 }); $('hid').onclick = () => act('toggle'); $('rest').onclick = () => act('pause'); $('new').onclick = () => { open('etc'); panel().scrollTop = 0; edges(); $('up').focus({ preventScroll: true }); };
 { const p = $('pad'), go = (e) => { const r = p.getBoundingClientRect(), x = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width - 0.17) / 0.66 * 100)), y = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height - 0.075) / 0.85 * 100)); const q = { x: Math.abs(x - 50) < 3 ? 50 : Math.round(x), y: Math.abs(y - 50) < 3 ? 50 : Math.round(y) }; p.firstChild.style.left = q.x * 0.66 + '%'; p.firstChild.style.top = q.y * 0.85 + '%'; call('set', q); };
   p.onpointerdown = (e) => { p.hold = true; p.classList.add('hold'); p.setPointerCapture(e.pointerId); go(e); }; p.onpointermove = (e) => p.hold && go(e); p.onpointerup = p.onpointercancel = () => { p.hold = false; p.classList.remove('hold'); };
   p.onkeydown = (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); const c = d.cfg, lim = (v) => Math.max(0, Math.min(100, v)); set({ x: lim(c.x + m[0]), y: lim(c.y + m[1]) }); }; }

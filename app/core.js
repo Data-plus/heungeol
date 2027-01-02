@@ -13,6 +13,7 @@ const EXT_VER = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf
 const SFILE = path.join(DIR, 'settings.json');
 
 const KEYS = {
+  pause: ['일시정지/다시 시작', 'Control+Alt+P'],
   yes: ['이 노래 맞아요', 'Control+Alt+Y'], no: ['이 노래 아니에요', 'Control+Alt+N'],
   faster: ['가사 0.1초 빠르게', 'Control+Alt+Right'], slower: ['가사 0.1초 느리게', 'Control+Alt+Left'],
   up: ['위치 위로', 'Control+Alt+Up'], down: ['위치 아래로', 'Control+Alt+Down'], left: ['위치 왼쪽으로', 'Control+Alt+Shift+Left'], right: ['위치 오른쪽으로', 'Control+Alt+Shift+Right'],
@@ -108,10 +109,20 @@ function rest() { /* 사라지는 움직임이 끝날 시간을 주고 내린다
   if (!overlay || hidden) return; if (busy(view)) { clearTimeout(idleT); idleT = null; if (!overlay.isVisible()) overlay.showInactive(); } else if (!idleT && overlay.isVisible()) idleT = setTimeout(() => { idleT = null; if (!busy(view)) overlay.hide(); }, 1200);
 }
 
+/* 일시정지: 듣기와 가사를 통째로 멈춘다. 유튜브는 그대로 나온다. 프로그램을 껐다 켜면 풀린다 */
+function pause(on) {
+  const was = !!engine.halted, now = engine.pause(on); if (now === was) return; const k = (cfg.keys.pause || '').replace(/Control/, 'Ctrl'); engine._say(now ? `일시정지했어요${k && !badKeys.includes('pause') ? `. ${k}로 다시 시작` : ''}` : '다시 듣고 있어요', now ? 2600 : 1800); log(now ? '일시정지' : '다시 시작'); tray(); pushStatus();
+}
+/* 작업 표시줄 아이콘: 멈춰 있으면 흐린 회색 */
+function tray() {
+  const t = keep.tray; if (!t) return; const p = !!engine.halted; let im = nativeImage.createFromPath(path.join(__dirname, 'tray.png')); if (p) { const { width, height } = im.getSize(), b = im.toBitmap(); for (let i = 0; i < b.length; i += 4) { const g = Math.round((b[i] * 0.11 + b[i + 1] * 0.59 + b[i + 2] * 0.3) * 0.62); b[i] = b[i + 1] = b[i + 2] = g; b[i + 3] = Math.round(b[i + 3] * 0.62); } im = nativeImage.createFromBitmap(b, { width, height }); }
+  t.setImage(im); t.setToolTip(p ? '흥얼 (일시정지)' : '흥얼'); t.setContextMenu(Menu.buildFromTemplate([{ label: '설정 열기', click: () => openSettings() }, { label: p ? '다시 시작' : '일시정지', click: act.pause }, { label: '가사 숨기기/보이기', click: act.toggle }, { type: 'separator' }, { label: '종료', click: () => app.quit() }]));
+}
 const act = {
-  yes: () => engine.accept(), no: () => engine.reject(), faster: () => engine.nudge(0.1), slower: () => engine.nudge(-0.1),
+  pause: () => pause(),
+  yes: () => engine.halted || engine.accept(), no: () => engine.halted || engine.reject(), faster: () => engine.halted || engine.nudge(0.1), slower: () => engine.halted || engine.nudge(-0.1),
   up: () => change({ y: Math.max(0, cfg.y - 2) }), down: () => change({ y: Math.min(100, cfg.y + 2) }), left: () => change({ x: Math.max(0, cfg.x - 2) }), right: () => change({ x: Math.min(100, cfg.x + 2) }),
-  toggle: () => setHidden(!hidden), other: () => engine.nextLyrics(), relisten: () => engine.relisten(), find: () => typeTitle(),
+  toggle: () => setHidden(!hidden), other: () => engine.halted || engine.nextLyrics(), relisten: () => (engine.halted ? pause(false) : engine.relisten()), find: () => { pause(false); typeTitle(); },
 };
 function typeTitle() { /* 흥얼 창을 열고 제목 칸에 커서를 둔다 */
   openSettings(); const w = win, go = () => { if (!w.isDestroyed()) w.webContents.executeJavaScript('typeTitle()', true).catch(() => {}); }; w.webContents.isLoading() ? w.webContents.once('did-finish-load', () => setTimeout(go, 400)) : go();
@@ -165,12 +176,12 @@ const calls = {
   web: (id, where) => { want = needList().find((x) => x.lyricId === id) || null; if (!want) return; const q = encodeURIComponent(query(want)); link.send({ type: 'openTab', url: where === 'google' ? 'https://www.google.com/search?q=' + q : 'https://search.naver.com/search.naver?query=' + q }); pushStatus(); },
   openBrowser: (id) => { const b = browsers().find((x) => x.id === id); clipboard.writeText(`${id}://extensions`); if (b) require('child_process').spawn(b.exe, ['--new-tab'], { detached: true, stdio: 'ignore' }).unref(); return !!b; },
   search: async (q) => (await engine.find(q)).slice(0, 20).map(slim), songs: async (q) => brief(await engine.find(q), 5), pic: (x) => picOf({ title: String(x.title), artist: String(x.artist), duration: +x.duration || 0, vid: /^[\w-]{11}$/.test(x.vid) ? x.vid : null }),
-  notThis: () => engine.notThis(), bring: () => engine.bring(), others: async () => brief(await engine.others(), 3), chooseId: (id, other) => engine.take(id, !!other), pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
+  notThis: () => engine.notThis(), bring: () => engine.bring(), others: async () => brief(await engine.others(), 3), chooseId: (id, other) => { pause(false); return engine.take(id, !!other); }, pick: (i) => engine.accept(+i || 0), none: () => engine.reject(), scribe: () => engine.scribe(), typeTitle: () => typeTitle(),
   webq: (q) => link.send({ type: 'openTab', url: 'https://search.naver.com/search.naver?query=' + encodeURIComponent(String(q).slice(0, 80) + ' 가사') }),
   word: (k, v) => { k = String(k || '').trim(); if (!k) return; if (v) store.data.words[k] = String(v).trim(); else delete store.data.words[k]; store.save(); reader.setWords(store.data.words); engine.reloadLines(); },
   extFolder: () => { clipboard.writeText(EXT); shell.showItemInFolder(path.join(EXT, 'manifest.json')); }, dataFolder: () => shell.openPath(DIR), forgetVideo: () => engine.forgetVideo(),
 };
-function pushStatus() { const r = engine.seg?.raw, v = view; const t = want || (r && String(r.lyricId).startsWith('shz-') ? r : null); link.status({ ask: v.ask && { title: v.ask.title, artist: [v.ask.sub, v.ask.artist].filter(Boolean).join(' / ') }, song: r && { title: r.nm?.main || r.title, artist: [r.nm?.sub, r.nm?.artist || r.artist].filter(Boolean).join(' / ') }, want: t && { title: t.nm?.main || t.title, sub: t.st || t.title } }); }
+function pushStatus() { const r = engine.halted ? null : engine.seg?.raw, v = view; const t = want || (r && String(r.lyricId).startsWith('shz-') ? r : null); link.status({ ask: v.ask && { title: v.ask.title, artist: [v.ask.sub, v.ask.artist].filter(Boolean).join(' / ') }, song: r && { title: r.nm?.main || r.title, artist: [r.nm?.sub, r.nm?.artist || r.artist].filter(Boolean).join(' / ') }, want: t && { title: t.nm?.main || t.title, sub: t.st || t.title } }); }
 
 
 const boot = async () => { reader = new Reader(); }; /* 아직 아무것도 건드리지 않는다. 일본어 사전은 일본 노래가 나올 때 올린다 */
@@ -190,14 +201,13 @@ async function start(carry = null) {
   engine.on('confirm', (c) => { log(`처음 듣는 곡: ${c.title} / ${c.artist}`); pic(c, c); });
   engine.on('view', (v) => { view = v; pickKeys(v.ask?.picks?.length || 0); overlay?.webContents.send('view', v); rest(); pushStatus(); const u = v.song?.art || v.ask?.art || null; if (u !== artWant) showArt(u); });
   if (carry) { /* 확장이 다시 붙을 때까지(1~2초) 하던 노래를 이어 간다 */
-    hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; engine.told = carry.told ?? true; if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
+    hidden = carry.hidden; want = carry.want; linked = carry.linked; extVer = carry.extVer; if (linked) graceT = setTimeout(() => { linked = false; engine.stop(); }, 8000); artNow = carry.artNow; artWant = carry.artWant; engine.told = carry.told ?? true; if (carry.off) engine.pause(true); if (carry.st) engine.onState({ ...carry.st, ts: carry.st.at });
   }
   makeOverlay(); bindKeys(); let sick = 0; every(50, () => { try { engine.tick(); } catch (e) { if (sick++ < 20) log('다시 이어 감: ' + e.stack); engine.heal(); } });
   on(process, 'uncaughtException', (e) => log('오류: ' + (e?.stack || e))); /* 게임 위에 오류 창을 띄우지 않는다. 기록만 남기고 하던 일을 계속한다 */
   on(screen, 'display-metrics-changed', place); on(screen, 'display-removed', place); on(screen, 'display-added', place); on(app, 'second-instance', () => openSettings());
   on(ipcMain, 'drag-ext', (e) => e.sender.startDrag({ file: EXT, icon: nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 64 }) }));
-  const tray = (keep.tray ??= new Tray(path.join(__dirname, 'tray.png'))); tray.setToolTip('흥얼'); on(tray, 'click', () => openSettings());
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: '설정 열기', click: () => openSettings() }, { label: '가사 숨기기/보이기', click: act.toggle }, { type: 'separator' }, { label: '종료', click: () => app.quit() }]));
+  keep.tray ??= new Tray(path.join(__dirname, 'tray.png')); on(keep.tray, 'click', () => openSettings()); tray();
   if (cfg.precise === true && !asr.downloaded && asr.state !== 'downloading') asr.start();
   const raw = !app.isPackaged && process.env.HEUNGEOL_UPD; if (app.isPackaged || raw) { upd ??= new Updater({ dirs: { app: __dirname, extension: EXT }, pkg: path.join(__dirname, '..', 'package.json'), tmp: path.join(DIR, 'update'), ...(raw ? { raw } : {}) }); later(raw ? 300 : 8000, () => upd.state !== 'failed' && upd.check()); every(12 * 3600e3, () => upd.check()); }
   if (!carry) showArt(null); ready = true;
@@ -207,7 +217,7 @@ async function start(carry = null) {
 /** 밖에 걸어 둔 것을 모두 풀고, 새 알맹이가 이어받을 것을 돌려준다. 다시 start()로 켤 수도 있다 */
 async function stop(files = []) {
   ready = false; if (moving) moveMode(false); if (slide) { clearInterval(slide.t); if (win && !win.isDestroyed()) win.setBounds(slide.n); slide.done?.(); slide = null; } for (const f of off.splice(0)) f(); clearTimeout(graceT); clearTimeout(idleT); idleT = null; globalShortcut.unregisterAll(); if (sT) writeCfg();
-  const same = asr && !files.some((f) => /^app\/asr/.test(f)), carry = { told: !engine?.asking, st: engine?.st, hidden, want, linked, extVer, artNow, artWant, asr: same ? asr : null };
+  const same = asr && !files.some((f) => /^app\/asr/.test(f)), carry = { told: !engine?.asking, off: !!engine?.halted, st: engine?.held ? { ...engine.held, at: engine.held.ts } : engine?.st, hidden, want, linked, extVer, artNow, artWant, asr: same ? asr : null };
   engine?.removeAllListeners(); engine?.stop(); asr?.removeAllListeners(); if (!same) asr?.stop(); if (store) { store.flush(); store.file = null; } /* 옛 알맹이에 남은 일이 나중에 끝나도 새 기록을 덮어쓰지 못하게 */
   link?.removeAllListeners(); link?.on('fail', () => {}); await link?.close(); reader?.rest(); return carry;
 }
